@@ -112,4 +112,24 @@ final class SteamCaptureTests: XCTestCase {
             XCTAssertThrowsError(try tokens.validate(token, binding: binding, origin: tokens.extensionOrigin, observedSteamID: steamID, page: apiPage))
         }
     }
+
+    func testBackpackCaptureRequiresExactPageKindAndCredentialShape() throws {
+        let page = BrowserAction.backpackAPI.url.absoluteString
+        let key = String(repeating: "a", count: 24)
+        for detail in [SteamDetail.backpackAPIKey, .backpackAccessToken] {
+            XCTAssertEqual(try SteamCapturePolicy.validatedValue(key, detail: detail, page: page, steamID: "76561198000000001"), key)
+            XCTAssertEqual(detail.kind, .secret)
+            for invalid in [page + "?key=x", page + "#x", page + "/other", page.replacingOccurrences(of: "https:", with: "http:"),
+                            page.replacingOccurrences(of: "next.backpack.tf", with: "next.backpack.tf.evil.test"), "https://steamcommunity.com/dev/apikey"] {
+                XCTAssertThrowsError(try SteamCapturePolicy.validatedValue(key, detail: detail, page: invalid, steamID: "76561198000000001"))
+            }
+            for invalid in ["", key + "a", " " + key, key + "\n", String(repeating: "z", count: 24)] {
+                XCTAssertThrowsError(try SteamCapturePolicy.validatedValue(invalid, detail: detail, page: page, steamID: "76561198000000001"))
+            }
+        }
+        XCTAssertFalse(SteamCapturePolicy.allows(.apiKey, on: page))
+        XCTAssertFalse(SteamDetail.apiKey.matches(Field(label: SteamDetail.backpackAPIKey.label, value: key, kind: .secret)))
+        XCTAssertFalse(SteamDetail.backpackAPIKey.matches(Field(label: "Steam API key", value: key, kind: .secret)))
+        XCTAssertFalse(BrowserPagePolicy.isLoginPage(page))
+    }
 }

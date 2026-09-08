@@ -3,7 +3,7 @@ import CryptoKit
 import Security
 
 public enum SteamDetail: String, Codable, CaseIterable, Identifiable, Sendable {
-    case tradeURL, apiKey, profileURL, walletCode, gameKey
+    case tradeURL, apiKey, profileURL, walletCode, gameKey, backpackAPIKey, backpackAccessToken
     public var id: String { rawValue }
     public var label: String {
         switch self {
@@ -12,14 +12,18 @@ public enum SteamDetail: String, Codable, CaseIterable, Identifiable, Sendable {
         case .profileURL: return "Profile URL"
         case .walletCode: return "Wallet code"
         case .gameKey: return "Game key"
+        case .backpackAPIKey: return "backpack.tf API key"
+        case .backpackAccessToken: return "backpack.tf access token"
         }
     }
     public var isRedemption: Bool { self == .walletCode || self == .gameKey }
     public var redeemedLabel: String { self == .gameKey ? "Game key activated " : "Wallet code redeemed " }
-    public var kind: FieldKind { self == .apiKey || isRedemption ? .secret : .text }
+    public var kind: FieldKind { self == .apiKey || self == .backpackAPIKey || self == .backpackAccessToken || isRedemption ? .secret : .text }
     public func matches(_ field: Field) -> Bool {
         let label = field.label.lowercased().filter { $0.isLetter || $0.isNumber }
         switch self {
+        case .backpackAPIKey: return ["backpacktfapikey", "backpackapikey", "bptfapikey"].contains(label)
+        case .backpackAccessToken: return ["backpacktfaccesstoken", "backpackaccesstoken", "bptfaccesstoken", "backpacktftoken", "bptftoken"].contains(label)
         case .tradeURL: return ["tradeurl", "tradelink", "tradeofferurl"].contains(label)
         case .apiKey: return ["apikey", "steamapikey", "webapikey", "steamwebapikey", "api"].contains(label)
         case .profileURL: return ["profile", "profileurl", "steamprofile", "steamprofileurl", "profilelink"].contains(label)
@@ -37,6 +41,17 @@ public struct SteamDetailsOptions: Codable, Equatable, Sendable {
 }
 
 public enum SteamCapturePolicy {
+    public static func isBackpackPage(_ page: String) -> Bool {
+        guard page.count <= 2000, let url = URLComponents(string: page) else { return false }
+        return url.scheme == "https" && ["backpack.tf", "next.backpack.tf"].contains(url.host ?? "") &&
+            url.port == nil && url.user == nil && url.password == nil && url.query == nil && url.fragment == nil &&
+            ["/account/api-access", "/account/api-access/"].contains(url.path)
+    }
+    public static func allows(_ detail: SteamDetail, on page: String) -> Bool {
+        if isBackpackPage(page) { return detail == .backpackAPIKey || detail == .backpackAccessToken }
+        return self.detail(for: page) == detail
+    }
+
     public static func detail(for page: String) -> SteamDetail? {
         if BrowserPagePolicy.isSteamPage(page), let url = URLComponents(string: page),
            url.host == "store.steampowered.com", url.fragment == nil {
@@ -52,8 +67,11 @@ public enum SteamCapturePolicy {
     }
 
     public static func validatedValue(_ value: String, detail: SteamDetail, page: String, steamID: String) throws -> String {
-        guard value.count <= 1000, BrowserPagePolicy.validSteamID(steamID), self.detail(for: page) == detail else { throw AssistError.denied }
+        guard value.count <= 1000, BrowserPagePolicy.validSteamID(steamID), self.allows(detail, on: page) else { throw AssistError.denied }
         switch detail {
+        case .backpackAPIKey, .backpackAccessToken:
+            guard value.count == 24, value.range(of: #"^[A-Fa-f0-9]{24}$"#, options: .regularExpression) != nil else { throw AssistError.denied }
+            return value
         case .walletCode, .gameKey:
             guard let code = WalletCode.normalized(value) else { throw AssistError.denied }
             return code
@@ -135,7 +153,7 @@ public final class BrowserCaptureTokens {
         guard token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
               let record = records[digest(token)], record.expiresAt > now(), record.binding == binding,
               origin == extensionOrigin, observedSteamID == binding.steamID,
-              SteamCapturePolicy.detail(for: page) != nil else { throw AssistError.denied }
+              (SteamCapturePolicy.detail(for: page) != nil || SteamCapturePolicy.isBackpackPage(page)) else { throw AssistError.denied }
     }
     public func revoke(accountID: UUID) { records = records.filter { $0.value.binding.accountID != accountID } }
     public func revokeAll() { records.removeAll() }

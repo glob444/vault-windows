@@ -56,4 +56,15 @@ final class BrowserAutofillOverlayTests: XCTestCase {
         let collapsed = controller.sizeThatFits(in: NSSize(width: 360, height: 10_000))
         XCTAssertLessThan(collapsed.height, 100)
     }
+
+    @MainActor func testReceiptSurvivesStaleAutofillWithoutAllowingStaleCommands() {
+        let state = BrowserAutofillState()
+        state.lastSeen = -100
+        XCTAssertFalse(state.shouldShow)
+        state.receipt = BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture", observedValue: nil, fieldLabel: nil)
+        XCTAssertTrue(state.shouldShow)
+        XCTAssertFalse(state.canFill("login")); XCTAssertFalse(state.canFill("guardCode"))
+        state.receipt = nil
+        XCTAssertFalse(state.shouldShow)
+    }
 }

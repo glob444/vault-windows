@@ -243,7 +243,8 @@ VAULT_TEST_CHROME='/path/to/Google Chrome for Testing.app/Contents/MacOS/Google 
 ```
 
 In **Utilities → Auto-save from browser**, turn on the account’s toggle
-and choose Trade URL, API key, Profile URL, Wallet code, and/or Game key. Open the corresponding page
+and choose Trade URL, API key, Profile URL, Wallet code, Game key, backpack.tf API key,
+and/or backpack.tf access token. Open the corresponding page
 using the buttons in that card or **Open in browser**. The extension reads the
 detail when it appears on the page and shows save confirmations in Vault’s
 **Utilities** card. It never adds banners or controls to Steam. The card’s **Saved in Vault**
@@ -255,12 +256,23 @@ browser profile, and notices a trade URL changed while the page remains open.
 
 This uses the browser’s signed-in Steam account and does not require Vault’s
 confirmation session, request pages in the background, or create API keys.
-Only the signed-in account’s own trade URL, existing API key, profile link, and
-successfully redeemed wallet codes and activated game keys are supported. The extension checks the account identity and page before sending
+The signed-in account’s own trade URL, existing API key, profile link,
+successfully redeemed wallet codes, activated game keys, and existing backpack.tf
+credentials are supported. The extension checks the account identity and page before sending
 one validated detail to Vault’s local listener; it never sends page HTML.
 The existing [Steam API key page](https://steamcommunity.com/dev/apikey) and
 [trade privacy page](https://steamcommunity.com/my/tradeoffers/privacy) provide
 these values ([reference implementation](https://github.com/DoctorMcKay/node-steamcommunity/wiki/SteamCommunity)).
+
+**backpack.tf API access** opens `https://next.backpack.tf/account/api-access`.
+Capture reads the existing API Key and Access Token cards independently and verifies
+the SteamID in the signed-in header or its account-menu profile link. If the header
+shows a display name, open the account menu once to expose that link. Missing or
+ambiguous identity prevents saving. Capture neither registers nor regenerates keys,
+and never requests a page or changes its fields. Only the exact HTTPS API-access
+page on `backpack.tf` or `next.backpack.tf` is accepted; other pages, frames, and
+subdomains cannot save these fields. Both values are separate encrypted secret
+fields, included in normal account exports and save receipts.
 
 Details use the usual encrypted account fields, copy/export controls, and undo
 history. API keys, wallet codes, and game keys are secret fields. Existing values are kept unless **Update

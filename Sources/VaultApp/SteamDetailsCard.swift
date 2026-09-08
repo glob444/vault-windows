@@ -32,9 +32,9 @@ struct SteamDetailsCard: View {
                     if options.selected.isEmpty {
                         Text("Select at least one detail to auto-save.").font(.ui(10)).foregroundStyle(.secondary)
                     }
-                    Text(options.updateExisting ? "Updates saved details when Steam shows a new value." : "Fills missing details and keeps values you already saved.")
+                    Text(options.updateExisting ? "Updates saved details when the page shows a new value." : "Fills missing details and keeps values you already saved.")
                         .font(.ui(10)).foregroundStyle(.secondary)
-                    Text("Open a page below in this account’s browser. Autosave reads Steam details without changing their fields. Vault confirms each save here. Wallet codes and game keys are saved only after Steam confirms success. Keys and codes stay hidden until you reveal them.")
+                    Text("Open a page below in this account’s browser. Autosave reads Steam and backpack.tf details without changing their fields. Vault confirms each save here. Wallet codes and game keys are saved only after Steam confirms success. Keys and codes stay hidden until you reveal them.")
                         .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         pageButton("Trade URL", action: .tradePrivacy)
@@ -54,6 +54,12 @@ struct SteamDetailsCard: View {
                     pageButton("Buy backpack expanders", action: .backpackExpanders)
                     pageButton("Redeem wallet code", action: .redeemWalletCode)
                 }.font(.ui(11)).disabled(account.archived)
+                pageButton("backpack.tf API access", action: .backpackAPI)
+                    .font(.ui(11)).disabled(account.archived)
+                if options.enabled && (!options.selected.isDisjoint(with: [.backpackAPIKey, .backpackAccessToken])) {
+                    Text("On backpack.tf, open your account menu if capture hasn’t started. Its profile link lets Vault verify the account before saving.")
+                        .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 pageButton("Activate game key", action: .activateGameKey)
                     .font(.ui(11)).disabled(account.archived)
                 Text("Links open new tabs in this account’s Chrome window. Middle-click, ⌘-click, or right-click for Open in new tab.")

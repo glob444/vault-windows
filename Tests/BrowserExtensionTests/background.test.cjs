@@ -26,6 +26,33 @@ function fixture() {
   const send = (which, message, from) => new Promise(resolve => { if (listeners[which](message, from, resolve) === false) resolve({ ok: false }); });
   return { calls, opened, badges, titles, prep, external, sender, send, storage: () => storage, setURL: value => tabURL = value, advance: ms => clock += ms };
 }
+test('backpack captures both selected credentials only for the bound account and exact API page', async () => {
+  const f = fixture();
+  const page = 'https://next.backpack.tf/account/api-access';
+  f.prep.targetUrl = page;
+  f.prep.selected = ['backpackAPIKey', 'backpackAccessToken'];
+  assert.equal((await f.send('external', f.prep, f.external)).ok, true);
+  f.setURL(page);
+  for (const detail of f.prep.selected) {
+    const context = await f.send('internal', { type: 'VAULT_CAPTURE_CONTEXT', detail, observedSteamid64: f.prep.steamid64 }, f.sender());
+    assert.equal(context.ok, true);
+    assert.equal(context.token, undefined);
+    const message = { type: 'VAULT_CAPTURE', detail, observedSteamid64: f.prep.steamid64, value: 'a'.repeat(24) };
+    assert.equal((await f.send('internal', { ...message, observedSteamid64: '76561198000000002' }, f.sender())).ok, false);
+    assert.equal((await f.send('internal', message, f.sender())).ok, true);
+    for (const invalid of [page + '?x=1', page + '#other', page.replace('next.backpack.tf', 'evil.backpack.tf'), 'https://steamcommunity.com/dev/apikey']) {
+      f.setURL(invalid);
+      assert.equal((await f.send('internal', message, f.sender())).ok, false);
+    }
+    f.setURL(page);
+  }
+  assert.equal(f.calls.filter(c => c.body.value).length, 2);
+  assert.equal(JSON.stringify(f.storage()).includes('a'.repeat(24)), false);
+  assert.equal((await f.send('internal', { type: 'VAULT_FILL_LOGIN' }, f.sender())).ok, false);
+  f.prep.selected = ['backpackAPIKey'];
+  await f.send('external', f.prep, f.external);
+  assert.equal((await f.send('internal', { type: 'VAULT_CAPTURE_CONTEXT', detail: 'backpackAccessToken', observedSteamid64: f.prep.steamid64 }, f.sender())).ok, false);
+});
 test('bootstrap is bound to loopback endpoint, extension, top-level tab and TTL', async () => {
   const f = fixture();
   for (const change of [{ endpoint: 'http://127.0.0.1:9999/api/browser/capture' }, { endpoint: 'https://evil.test/api/browser/capture' }, { extensionId: 'b'.repeat(32) }, { expiresAt: 0 }]) {

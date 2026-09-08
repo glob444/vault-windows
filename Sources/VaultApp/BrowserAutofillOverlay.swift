@@ -24,6 +24,7 @@ import VaultCore
     private var pending: (id: UUID, kind: String, page: Page, expires: TimeInterval)?
     private var inFlight: UUID?
     private var busyUntil: TimeInterval = 0
+    var shouldShow: Bool { fresh || receipt != nil }
     var fresh: Bool { ProcessInfo.processInfo.systemUptime - lastSeen < 7 }
 
     func canFill(_ kind: String) -> Bool {

@@ -229,4 +229,23 @@ final class SteamDetailsCaptureTests: XCTestCase {
             XCTAssertThrowsError(try model.captureSteamDetail(accountID: model.accounts[0].id, steamID: steamID, page: apiPage, detail: .apiKey, value: apiKey))
         }
     }
+
+    @MainActor func testBackpackBothSecretsSaveSeparatelyAndRejectWrongAccount() throws {
+        try withModel { model, key in
+            let id = model.accounts[0].id, page = BrowserAction.backpackAPI.url.absoluteString
+            let api = String(repeating: "a", count: 24), token = String(repeating: "b", count: 24)
+            _ = try model.captureSteamDetail(accountID: id, steamID: steamID, page: apiPage, detail: .apiKey, value: apiKey)
+            for (detail, value) in [(SteamDetail.backpackAPIKey, api), (.backpackAccessToken, token)] {
+                XCTAssertThrowsError(try model.captureSteamDetail(accountID: id, steamID: "76561198000000002", page: page, detail: detail, value: value))
+                XCTAssertEqual(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: detail, value: value).outcome, .saved)
+                XCTAssertEqual(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: detail, value: value).outcome, .alreadySaved)
+                XCTAssertEqual(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: detail, value: String(repeating: "c", count: 24)).outcome, .kept)
+                let saved = try model.store.load(key: key).accounts[0].fields.filter(detail.matches)
+                XCTAssertEqual(saved.count, 1); XCTAssertEqual(saved[0].value, value); XCTAssertEqual(saved[0].kind, .secret)
+                XCTAssertNil(try Data(contentsOf: model.store.documentURL).range(of: Data(value.utf8)))
+            }
+            XCTAssertEqual(model.accounts[0].fields.count, 3)
+            XCTAssertEqual(model.accounts[0].fields.first(where: SteamDetail.apiKey.matches)?.value, apiKey)
+        }
+    }
 }

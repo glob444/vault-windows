@@ -12,7 +12,7 @@ worker = (source / "background.js").read_bytes()
 worker_name = f"background-{hashlib.sha256(worker).hexdigest()[:20]}.js"
 manifest = json.loads((source / "manifest.json").read_text())
 manifest["background"]["service_worker"] = worker_name
-assets = ("identity.js", "capture.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
+assets = ("identity.js", "capture.js", "backpack.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
 # Unpacked extensions also need a different manifest version to activate a
 # changed worker in an existing profile. Fingerprint every packaged resource so
 # UI-only Vault rebuilds keep the version, while any extension edit changes it.

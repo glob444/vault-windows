@@ -12,7 +12,9 @@
   "host_permissions": [
     "http://127.0.0.1/*",
     "https://steamcommunity.com/*",
-    "https://store.steampowered.com/*"
+    "https://store.steampowered.com/*",
+    "https://next.backpack.tf/*",
+    "https://backpack.tf/*"
   ],
   "externally_connectable": {
     "matches": [
@@ -36,14 +38,38 @@
       "all_frames": false
     },
     {
-      "matches": ["https://steamcommunity.com/*", "https://store.steampowered.com/*"],
-      "js": ["identity.js", "signup.js"],
+      "matches": [
+        "https://steamcommunity.com/*",
+        "https://store.steampowered.com/*"
+      ],
+      "js": [
+        "identity.js",
+        "signup.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     },
     {
-      "matches": ["https://steamcommunity.com/login/*", "https://store.steampowered.com/login/*", "https://steamcommunity.com/login", "https://store.steampowered.com/login"],
-      "js": ["launch.js"],
+      "matches": [
+        "https://steamcommunity.com/login/*",
+        "https://store.steampowered.com/login/*",
+        "https://steamcommunity.com/login",
+        "https://store.steampowered.com/login"
+      ],
+      "js": [
+        "launch.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://next.backpack.tf/*",
+        "https://backpack.tf/*"
+      ],
+      "js": [
+        "backpack.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }

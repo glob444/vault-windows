@@ -5,10 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const swift = fs.readFileSync(path.join(__dirname, '../../Sources/VaultApp/AccountBrowserService.swift'), 'utf8');
 const script = swift.split('<script>')[1].split('</script>')[0];
-function run(readyAfter) {
+function run(readyAfter, targetUrl = 'https://steamcommunity.com/login/home/') {
   let now = Date.now(), calls = 0, destination;
   const timers = [], status = {}, button = {};
-  const payload = { extensionId: 'a'.repeat(32), targetUrl: 'https://steamcommunity.com/login/home/', expiresAt: now + 120000 };
+  const payload = { extensionId: 'a'.repeat(32), targetUrl, expiresAt: now + 120000 };
   const chrome = { runtime: { sendMessage(id, message, callback) {
     calls++;
     chrome.runtime.lastError = calls <= readyAfter ? { message: 'Could not establish connection. Receiving end does not exist.' } : undefined;
@@ -32,4 +32,13 @@ test('bootstrap connection retries stop after a bounded wait', () => {
   assert.equal(result.button.hidden, false);
   assert.equal(result.calls, 48);
   assert.equal(result.timers.length, 0);
+});
+test('backpack shortcut allows only its exact account API destination', () => {
+  const page = 'https://next.backpack.tf/account/api-access';
+  assert.equal(run(0, page).destination, page);
+  for (const target of [page + '?x=1', page + '#x', page + '/other', page.replace('next.backpack.tf', 'evil.backpack.tf')]) {
+    const result = run(0, target);
+    assert.equal(result.destination, undefined);
+    assert.equal(result.calls, 0);
+  }
 });

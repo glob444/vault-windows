@@ -4,8 +4,8 @@
 const KEY = 'vaultReadOnlyCapture';
 const LAUNCH_KEY = 'vaultAutomaticLogin';
 const SIGNUP_KEY = 'vaultSteamSignup';
-const DETAILS = ['tradeURL', 'apiKey', 'profileURL', 'walletCode', 'gameKey'];
-const DETAIL_LABELS = { tradeURL: 'Trade URL', apiKey: 'API key', profileURL: 'Profile URL', walletCode: 'Wallet code', gameKey: 'Game key' };
+const DETAILS = ['tradeURL', 'apiKey', 'profileURL', 'walletCode', 'gameKey', 'backpackAPIKey', 'backpackAccessToken'];
+const DETAIL_LABELS = { tradeURL: 'Trade URL', apiKey: 'API key', profileURL: 'Profile URL', walletCode: 'Wallet code', gameKey: 'Game key', backpackAPIKey: 'backpack.tf API key', backpackAccessToken: 'backpack.tf access token' };
 let queue = Promise.resolve();
 const serialize = operation => {
   const result = queue.then(operation, operation);
@@ -17,6 +17,11 @@ const write = capture => chrome.storage.session.set({ [KEY]: capture });
 function steamPage(value) {
   try { const u = new URL(value); return u.protocol === 'https:' && !u.port && !u.username && !u.password && ['steamcommunity.com', 'store.steampowered.com'].includes(u.hostname); } catch { return false; }
 }
+function backpackPage(value) {
+  try { const u = new URL(value); return u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+    ['backpack.tf', 'next.backpack.tf'].includes(u.hostname) && /^\/account\/api-access\/?$/.test(u.pathname) && !u.search && !u.hash; } catch { return false; }
+}
+const launchPage = value => steamPage(value) || backpackPage(value);
 function launchFragmentMatches(hash, message) {
   if (!hash) return true;
   try {
@@ -34,7 +39,7 @@ function validPreparation(message, sender) {
       endpoint.origin === from.origin && endpoint.pathname === '/api/browser/capture' && !endpoint.search && !endpoint.hash && !endpoint.username && !endpoint.password &&
       message.extensionId === chrome.runtime.id && /^[A-Za-z0-9_-]{43}$/.test(message.token) &&
       /^[A-Za-z0-9_]{1,64}$/.test(message.accountName) && /^7656119\d{10}$/.test(message.steamid64) &&
-      /^[0-9a-f-]{36}$/i.test(message.accountID) && steamPage(message.targetUrl) &&
+      /^[0-9a-f-]{36}$/i.test(message.accountID) && launchPage(message.targetUrl) &&
       Number.isFinite(message.expiresAt) && message.expiresAt > Date.now() && message.expiresAt <= Date.now() + 8 * 3600000 &&
       Array.isArray(message.selected) && message.selected.length > 0 && message.selected.length <= DETAILS.length && message.selected.every(detail => DETAILS.includes(detail));
   } catch { return false; }
@@ -106,7 +111,9 @@ async function captureBadge(tabID, detail, accountName, outcome) {
 async function handle(message, sender) {
   const pending = await read();
   if (!pending || pending.expiresAt <= Date.now()) return { ok: false };
-  const page = sender.url, detail = captureDetail(page);
+  const page = sender.url;
+  const detail = backpackPage(page) && ['backpackAPIKey', 'backpackAccessToken'].includes(message.detail)
+    ? message.detail : captureDetail(page);
   const tab = await chrome.tabs.get(sender.tab.id);
   if (tab.url !== page || sender.tab.url !== page || !detail || !pending.selected.includes(detail)) return { ok: false };
   const observed = message.observedSteamid64;
@@ -234,7 +241,7 @@ async function prepareLaunch(message, sender) {
   const from = new URL(sender.url);
   if (!sender.tab || (sender.frameId ?? 0) !== 0 || message.protocolVersion !== 2 || message.extensionId !== chrome.runtime.id ||
       from.protocol !== 'http:' || from.hostname !== '127.0.0.1' || from.username || from.password || from.search ||
-      from.pathname !== '/browser/capture' || !launchFragmentMatches(from.hash, message) || !steamPage(message.targetUrl) ||
+      from.pathname !== '/browser/capture' || !launchFragmentMatches(from.hash, message) || !launchPage(message.targetUrl) ||
       typeof message.launchToken !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(message.launchToken) ||
       !Number.isFinite(message.expiresAt) || message.expiresAt <= Date.now()) return { ok: false };
   const previous = (await chrome.storage.session.get(LAUNCH_KEY))[LAUNCH_KEY];

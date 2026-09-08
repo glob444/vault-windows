@@ -2,10 +2,11 @@ import Foundation
 
 /// Only these destinations may be launched; arbitrary caller URLs are never accepted.
 public enum BrowserAction: String, CaseIterable, Identifiable, Sendable {
-    case login, profile, inventory, tradeOffers, tradePrivacy, apiKey, backpackExpanders, redeemWalletCode, activateGameKey, profileSettings, groups, accountDetails, steam
+    case login, profile, inventory, tradeOffers, tradePrivacy, apiKey, backpackAPI, backpackExpanders, redeemWalletCode, activateGameKey, profileSettings, groups, accountDetails, steam
     public var id: String { rawValue }
     public var title: String {
         switch self {
+        case .backpackAPI: return "backpack.tf API access"
         case .login: return "Steam login"
         case .profile: return "Profile"
         case .inventory: return "Inventory"
@@ -24,6 +25,7 @@ public enum BrowserAction: String, CaseIterable, Identifiable, Sendable {
     public var url: URL {
         let value: String
         switch self {
+        case .backpackAPI: value = "https://next.backpack.tf/account/api-access"
         case .login: value = "https://steamcommunity.com/login/home/"
         case .profile: value = "https://steamcommunity.com/my/"
         case .inventory: value = "https://steamcommunity.com/my/inventory/"

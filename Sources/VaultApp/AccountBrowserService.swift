@@ -31,7 +31,7 @@ import VaultCore
         guard overlayAccountID != account.id || receiptOverlay.panel == nil else { return }
         overlayAccountID = account.id
         receiptOverlay.present(BrowserAutofillOverlayView(state: state), accountID: account.id, profile: profile,
-                               executable: executable, title: "Vault Autofill", isCurrent: { [weak state] in state?.fresh == true })
+                               executable: executable, title: "Vault Autofill", isCurrent: { [weak state] in state?.shouldShow == true })
     }
     private(set) var extensionID = ""
 
@@ -92,6 +92,7 @@ import VaultCore
     func showReceipt(_ receipt: BrowserCaptureReceipt, account: Account) {
         if let state = autofillStates[account.id] {
             state.receipt = receipt
+            state.collapsed = false
             showAutofill(account: account, state: state)
             return
         }
@@ -272,7 +273,7 @@ import VaultCore
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // The worker filename changes with its contents. Chrome otherwise keeps
         // running a cached worker across restarts of an existing account profile.
-        for file in [worker, "identity.js", "capture.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css", "manifest.json"] {
+        for file in [worker, "identity.js", "capture.js", "backpack.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css", "manifest.json"] {
             try Data(contentsOf: source.appendingPathComponent(file)).write(to: destination.appendingPathComponent(file), options: .atomic)
         }
         try? FileManager.default.removeItem(at: destination.appendingPathComponent("launcher.js"))
@@ -479,7 +480,7 @@ import VaultCore
             guard let model, model.unlocked, let account = model.accounts.first(where: { $0.id == input.accountID }),
                   account.login == input.accountName, account.steamID == input.steamid64, !account.archived,
                   account.steamDetailsOptions?.enabled == true, account.steamDetailsOptions?.selected.contains(input.detail) == true,
-                  SteamCapturePolicy.detail(for: input.pageUrl) == input.detail else { throw AssistError.denied }
+                  SteamCapturePolicy.allows(input.detail, on: input.pageUrl) else { throw AssistError.denied }
             try requireBrowserRoute(accountID: account.id)
             if statusOnly {
                 guard let status = input.status else { throw AssistError.denied }
@@ -504,7 +505,7 @@ import VaultCore
     <style>body{background:#191b1f;color:#eee;font:15px system-ui;max-width:520px;margin:12vh auto;padding:24px}h1{font-size:24px}p{color:#aeb6c1;line-height:1.6}button{background:#1678ee;color:white;border:0;border-radius:8px;padding:12px 18px;cursor:pointer}</style></head>
     <body><h1>Opening your Steam account…</h1><p id="status">Connecting your account’s autofill and autosave.</p><button id="continue" hidden>Continue without autofill or autosave</button>
     <script>(()=>{const status=document.getElementById('status');const button=document.getElementById('continue');try{const payload=JSON.parse(decodeURIComponent(location.hash.slice(1)));history.replaceState(null,'',location.pathname);
-    const target=new URL(payload.targetUrl);const passwords=payload.purpose==='passwords'&&target.href==='chrome://password-manager/passwords';if((!passwords&&!['https://steamcommunity.com','https://store.steampowered.com'].includes(target.origin))||target.username||target.password)throw Error('Invalid destination');if(passwords){status.textContent='Opening Chrome Password Manager…';button.textContent='Open Chrome and enter chrome://password-manager/passwords';}
+    const target=new URL(payload.targetUrl);const passwords=payload.purpose==='passwords'&&target.href==='chrome://password-manager/passwords';const backpack=['https://backpack.tf','https://next.backpack.tf'].includes(target.origin)&&/^\/account\/api-access\/?$/.test(target.pathname)&&!target.search&&!target.hash;if((!passwords&&!backpack&&!['https://steamcommunity.com','https://store.steampowered.com'].includes(target.origin))||target.username||target.password)throw Error('Invalid destination');if(passwords){status.textContent='Opening Chrome Password Manager…';button.textContent='Open Chrome and enter chrome://password-manager/passwords';}
     const fail=()=>{if(passwords){status.textContent='The Vault extension is not ready. Enter chrome://password-manager/passwords in this tab’s address bar to open Chrome’s password manager. Restart the account browser after updating the extension.';button.hidden=true;return;}status.textContent='The Vault extension is not ready. Close the account browser and reopen it from Vault after updating. Use Chrome for Testing for automatic setup, or load Vault’s extension from chrome://extensions in this account profile, then reopen the browser from Vault.';button.hidden=payload.purpose==='signup';button.onclick=()=>location.replace(target.href)};
     const deadline=Math.min(payload.expiresAt,Date.now()+12000);
     let loginReady=false;
