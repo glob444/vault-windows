@@ -1,0 +1,56 @@
+# Build products and downloaded dependencies
+.build/
+build/
+*.app/
+*.xcodeproj
+.swiftpm/
+node_modules/
+
+# Local editor, OS, and agent state
+.DS_Store
+._*
+.codex/
+.agents/
+.idea/
+.vscode/
+*.swp
+*.log
+logs/
+__pycache__/
+*.pyc
+
+# Vault stores, account/browser data, exports, and test seeds
+Store/
+Browser/
+Profiles/
+NativeMessagingHosts/
+data/
+backups/
+exports/
+screenshots/
+tmp/
+vault.bin
+history.bin
+*.vaultexport
+*.maFile
+*.mafile
+mafiles/
+*.sqlite*
+*.db
+*.bak
+*.backup
+*seed*.json
+*credentials*.json
+
+# Environment secrets, signing/private keys, and credential stores
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+credentials.json
+secrets.json

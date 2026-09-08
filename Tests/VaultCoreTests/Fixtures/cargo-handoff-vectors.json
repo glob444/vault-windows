@@ -1,0 +1,21 @@
+{
+  "envelope" : {
+    "ciphertext" : "pp1eTl\/263BD8M1smun\/3UYU5gVTNQ9CMYXrNV2WGEMxjbI\/KGzKrCu19PxnNkuFlukt4xoRnZqpIN5kBSWL22b93zIhMGRN9jjG98gQKBK7JlVjRkIrec2oIZgBEhpy0TZ5kqzmLp\/gG+NgY+gqkMZspmkE5eQPT\/UYsRZ5x4gqrO+MC15lf97oYY3HE2rsOmap4xh8Cdog0LJEaClqFKqXFsZDxRtWj9Rx1rNLJbWZSxnf85a+pFO\/zHEmqw0ZTUdymEsNKi7KO2JOCC7v+W2iupfxCdKa94KyVoS77JlsPLhHuhI4KpYdp3dXRtaLolXpEJy1TuBF7AvVtLgg912lS5k\/aCIw4OoOrY6cIljpPr+Osn3ZsP0QeH\/uqSs38gUkwTkXbFlRDnLzMJR9GVOKkQ3ddkGXg8tsxCYVZI0ZrFUS4pINPHxJOTF6zhlgFT9Lkvr8kqFzm\/3xX6PfK0xWtbEt\/J+wt493\/SE\/5bb8cpMDP5qEzG2zCUlBU3gTEcUHeYk\/88N\/c2VdArSwpMuUr5niZFhRtrkO6GMcD4ZHeQyqE5VqcQDhvmKCRQktak60X2BKb2CyD+OQcUktGAAChcDkJsTjyjMSnXDokHyQ5OWM4RPzGf6zW639JeQlB6W3DOC7fmiteDrJXAFsvky3gNq9spxqiFLemosXMlamQmQEjguoG3ogVLwWblYnAzqUn6pd0\/omptC+7J7U587I2wa2q50rRmi2pck1qcVUxJTXyukaM+UPk+FddzSADMdSceD\/6g2Xq7xoFa1lWsOjxny9IxEN0\/nF6TUdT40L1ODuQLtHGnR15voH+0umx7+ZoCGU7tzxiJNN9A0av+2RHVhRW29JvN8fpuSgnjKNSo89BqfF12tggvh+8xl86Afxk3wH1URDOuxDubPPPWbRDeAZZx+nhg==",
+    "createdAt" : "1970-01-01T00:16:40Z",
+    "encapsulatedKey" : "yfmbVwcs0PcK81pJaizPP5BDyTUvDooLrM\/bfG8W0yg=",
+    "format" : "cargo-handoff\/1",
+    "grantID" : "11111111-2222-3333-4444-555555555555",
+    "kind" : "grant",
+    "recipient" : "19bd195f8fa9ecb95fdaa8ddd5c96f9101c547d53d8a889f0e105e473b0aff36",
+    "sender" : "b4c1ece898ece24e24e601232f95c6a18971689a0dd669e6d78218537c21c389",
+    "signature" : "QVAmdocxOMN8ihKbP3s5zx6g6\/MJ3X79JHol2NoZxuwvOX9TdOMfnE39YG9MEg2ToqX3GkIWal0\/Cu5p2LcECQ=="
+  },
+  "expectedLabel" : "Synthetic writer fixture",
+  "expectedSteamID" : "76561198000000000",
+  "fileName" : "985fd683729bdfa8da3634d67fd07f89043302cab21c45eca6940e5445c10561.grant",
+  "now" : 1000,
+  "producer" : "VaultCore.CargoHandoff",
+  "recipientPrivateKey" : "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=",
+  "signerPublicKey" : "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz\/vlOjX3MkI=",
+  "synthetic" : true
+}

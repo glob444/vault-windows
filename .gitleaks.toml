@@ -1,0 +1,26 @@
+title = "Vault source secret scanning"
+
+[extend]
+useDefault = true
+
+# The extension ID is derived from this public RSA key. No private key is stored.
+[[allowlists]]
+description = "Exact public Chrome extension identity key"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)Resources/LoginAssist/manifest\.json$''']
+regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw0bIXr1HcR56Lt3jVUSpVa1elQfBAoGlr0z6DPSTe1KvgoF9W5Q7Yf8y/UdFXxJEHEtkZ4KRWx6oQIlGT8kyevvD1UatI15LXWU72rTqIjb8PPmlbxIIyHgJDZgN/fXIT38wJS9ERrbDofAqYE/Q0uIn/I6roguDF/\+dyc5Fwe0L0wI7Cfh55xh0sbr9MZcanhGMh8KXl7SAmLwxyHvqcEUA1u2/w7B2PtUwibIeT3yYXGGvzRvxqHR6s7E\+qRiIBib4AiF/MibswcpbADUnbtCj//5/JQslQ3H03U0bCDFwJ\+N9so5ZF9fzt/H7kAgSqqF\+Jt9HIHnPwsA1vgKf8wIDAQAB$''']
+
+# Explicitly invented byte sequences used by the parser/crypto test vectors.
+# Keep real credentials detectable in Tests: never exclude that directory.
+[[allowlists]]
+description = "Exact synthetic test vectors only"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)Tests/''']
+regexes = [
+    '''^AAECAwQFBgcICQoLDA0ODxAREhM=$''',
+    '''^AAECAwQFBgcICQoLDA0ODxAREhMU$''',
+    '''^yMfGxcTDwsHAv769vLu6ubi3trU=$''',
+    '''^0123456789abcdef0123456789abcdef$''',
+]

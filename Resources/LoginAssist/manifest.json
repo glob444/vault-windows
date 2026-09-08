@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Vault Password Manager",
+  "version": "1.6.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw0bIXr1HcR56Lt3jVUSpVa1elQfBAoGlr0z6DPSTe1KvgoF9W5Q7Yf8y/UdFXxJEHEtkZ4KRWx6oQIlGT8kyevvD1UatI15LXWU72rTqIjb8PPmlbxIIyHgJDZgN/fXIT38wJS9ERrbDofAqYE/Q0uIn/I6roguDF/+dyc5Fwe0L0wI7Cfh55xh0sbr9MZcanhGMh8KXl7SAmLwxyHvqcEUA1u2/w7B2PtUwibIeT3yYXGGvzRvxqHR6s7E+qRiIBib4AiF/MibswcpbADUnbtCj//5/JQslQ3H03U0bCDFwJ+N9so5ZF9fzt/H7kAgSqqF+Jt9HIHnPwsA1vgKf8wIDAQAB",
+  "description": "Fill this account\u2019s login and Steam Guard code from Vault, and save selected Steam details.",
+  "permissions": [
+    "storage",
+    "nativeMessaging",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://steamcommunity.com/*",
+    "https://store.steampowered.com/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "http://127.0.0.1/*"
+    ]
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://steamcommunity.com/*",
+        "https://store.steampowered.com/*"
+      ],
+      "js": [
+        "identity.js",
+        "capture.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://steamcommunity.com/*", "https://store.steampowered.com/*"],
+      "js": ["identity.js", "signup.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://steamcommunity.com/login/*", "https://store.steampowered.com/login/*", "https://steamcommunity.com/login", "https://store.steampowered.com/login"],
+      "js": ["launch.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_title": "Vault \u00b7 Fill this account",
+    "default_popup": "popup.html"
+  }
+}

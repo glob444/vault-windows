@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Package the worker with a content-derived URL to invalidate Chrome's cache."""
+import hashlib
+import json
+import pathlib
+import shutil
+import sys
+
+source, destination = map(pathlib.Path, sys.argv[1:])
+destination.mkdir(parents=True, exist_ok=True)
+worker = (source / "background.js").read_bytes()
+worker_name = f"background-{hashlib.sha256(worker).hexdigest()[:20]}.js"
+manifest = json.loads((source / "manifest.json").read_text())
+manifest["background"]["service_worker"] = worker_name
+assets = ("identity.js", "capture.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
+# Unpacked extensions also need a different manifest version to activate a
+# changed worker in an existing profile. Fingerprint every packaged resource so
+# UI-only Vault rebuilds keep the version, while any extension edit changes it.
+fingerprint = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode() + worker)
+for name in assets:
+    fingerprint.update((source / name).read_bytes())
+digest = fingerprint.digest()
+manifest["version"] = ".".join(str(int.from_bytes(digest[i:i + 2], "big")) for i in range(0, 8, 2))
+(destination / worker_name).write_bytes(worker)
+for name in assets:
+    shutil.copyfile(source / name, destination / name)
+# Publish the manifest after its referenced files are in place.
+(destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+(destination / "launcher.js").unlink(missing_ok=True)
