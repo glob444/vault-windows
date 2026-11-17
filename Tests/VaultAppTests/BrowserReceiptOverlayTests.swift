@@ -26,6 +26,24 @@ final class BrowserReceiptOverlayTests: XCTestCase {
         XCTAssertNil(overlay.panel)
     }
     @MainActor
+    func testSecondReceiptJoinsTheFirstInsteadOfReplacingIt() {
+        let account = Account(displayName: "Fixture account", login: "fixture")
+        let profile = URL(fileURLWithPath: "/tmp/nonexistent-overlay-fixture"), executable = URL(fileURLWithPath: "/not-a-running-browser")
+        let key = BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture-key", observedValue: nil, fieldLabel: nil)
+        let token = BrowserCaptureReceipt(detail: .backpackAccessToken, outcome: .saved, message: "Saved", value: "fixture-token", observedValue: nil, fieldLabel: nil)
+        let overlay = BrowserReceiptOverlay()
+        overlay.show(key, account: account, profile: profile, executable: executable)
+        let oneHeight = overlay.panel?.frame.height ?? 0
+        overlay.show(token, account: account, profile: profile, executable: executable)
+        XCTAssertEqual(overlay.receipts.map(\.detail), [.backpackAccessToken, .backpackAPIKey])
+        XCTAssertGreaterThan(overlay.panel?.frame.height ?? 0, oneHeight)
+        XCTAssertLessThanOrEqual(overlay.panel?.frame.height ?? 0, 480)
+        overlay.show(key, account: Account(displayName: "Other", login: "other"), profile: profile, executable: executable)
+        XCTAssertEqual(overlay.receipts.map(\.id), [key.id], "another account never inherits these cards")
+        overlay.dismiss()
+        XCTAssertTrue(overlay.receipts.isEmpty)
+    }
+    @MainActor
     func testOverlayNeverMatchesAnotherProfileOrPersonalChrome() {
         let profile = URL(fileURLWithPath: "/tmp/fixture-profile")
         let executable = URL(fileURLWithPath: "/Applications/Test Chrome")

@@ -19,12 +19,13 @@ import VaultCore
     @Published var status: String?
     @Published var busy = false
     @Published var collapsed = false
-    @Published var receipt: BrowserCaptureReceipt?
+    /// Newest first. See `BrowserCaptureReceipt.merging`.
+    @Published var receipts: [BrowserCaptureReceipt] = []
     var lastSeen: TimeInterval = 0
     private var pending: (id: UUID, kind: String, page: Page, expires: TimeInterval)?
     private var inFlight: UUID?
     private var busyUntil: TimeInterval = 0
-    var shouldShow: Bool { fresh || receipt != nil }
+    var shouldShow: Bool { fresh || !receipts.isEmpty }
     var fresh: Bool { ProcessInfo.processInfo.systemUptime - lastSeen < 7 }
 
     func canFill(_ kind: String) -> Bool {
@@ -102,11 +103,14 @@ struct BrowserAutofillOverlayView: View {
                 }.buttonStyle(.bordered).controlSize(.regular)
                 Text(state.hint).font(.ui(11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let receipt = state.receipt {
+                if !state.receipts.isEmpty {
                     Divider()
-                    ReceiptOverlayView(receipt: receipt, accountName: state.accountName, displayName: state.displayName,
-                                       close: { state.receipt = nil })
-                        .padding(.horizontal, -16)
+                    // The account is named above, so each card shows only its detail.
+                    ForEach(state.receipts, id: \.id) { receipt in
+                        ReceiptOverlayView(receipt: receipt, accountName: state.accountName, displayName: state.displayName,
+                                           showsAccount: false, close: { state.receipts.removeAll { $0.id == receipt.id } })
+                            .padding(.horizontal, -16)
+                    }
                 }
             }
         }

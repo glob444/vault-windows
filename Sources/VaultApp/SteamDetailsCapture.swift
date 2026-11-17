@@ -51,7 +51,8 @@ extension VaultModel {
               let index = doc.accounts.firstIndex(where: { $0.id == accountID }) else { throw AssistError.denied }
         let previous = doc.accounts[index]
         let options = previous.steamDetailsOptions ?? SteamDetailsOptions()
-        guard options.enabled, options.selected.contains(detail), previous.steamID == steamID, !previous.archived else { throw AssistError.denied }
+        // Autosave is always on: any verified detail for this account is saved.
+        guard previous.steamID == steamID, !previous.archived else { throw AssistError.denied }
         _ = try browserProxy(for: accountID)
         guard !detail.isRedemption || redemptionConfirmed else { throw AssistError.denied }
         let value = try SteamCapturePolicy.validatedValue(value, detail: detail, page: page, steamID: steamID)

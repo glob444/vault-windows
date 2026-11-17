@@ -61,10 +61,38 @@ final class BrowserAutofillOverlayTests: XCTestCase {
         let state = BrowserAutofillState()
         state.lastSeen = -100
         XCTAssertFalse(state.shouldShow)
-        state.receipt = BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture", observedValue: nil, fieldLabel: nil)
+        state.receipts = [BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture", observedValue: nil, fieldLabel: nil)]
         XCTAssertTrue(state.shouldShow)
         XCTAssertFalse(state.canFill("login")); XCTAssertFalse(state.canFill("guardCode"))
-        state.receipt = nil
+        state.receipts = []
         XCTAssertFalse(state.shouldShow)
+    }
+
+    /// backpack.tf shows the API key and the access token on one page and Vault
+    /// saves them back to back. The second save must not hide the first.
+    @MainActor func testBackpackKeyAndAccessTokenReceiptsBothStayVisible() {
+        let key = BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture-key", observedValue: nil, fieldLabel: nil)
+        let token = BrowserCaptureReceipt(detail: .backpackAccessToken, outcome: .saved, message: "Saved", value: "fixture-token", observedValue: nil, fieldLabel: nil)
+        var list = BrowserCaptureReceipt.merging(key, into: [])
+        list = BrowserCaptureReceipt.merging(token, into: list)
+        XCTAssertEqual(list.map(\.detail), [.backpackAccessToken, .backpackAPIKey])
+        let newerKey = BrowserCaptureReceipt(detail: .backpackAPIKey, outcome: .saved, message: "Saved", value: "fixture-key-2", observedValue: nil, fieldLabel: nil)
+        list = BrowserCaptureReceipt.merging(newerKey, into: list)
+        XCTAssertEqual(list.map(\.id), [newerKey.id, token.id], "a newer value replaces that detail's card only")
+        let codes = (0..<6).map { BrowserCaptureReceipt(detail: .walletCode, outcome: .saved, message: "Saved", value: "code-\($0)", observedValue: nil, fieldLabel: nil) }
+        let redeemed = codes.reduce(into: [BrowserCaptureReceipt]()) { $0 = BrowserCaptureReceipt.merging($1, into: $0) }
+        XCTAssertEqual(redeemed.count, BrowserCaptureReceipt.visibleLimit, "each redeemed code keeps a card, up to the limit")
+
+        let state = BrowserAutofillState()
+        state.update(account: Account(displayName: "Fixture account", login: "fixture"), page: .init(tabID: 1, documentID: nil, pageURL: nil, screen: nil))
+        let controller = NSHostingController(rootView: BrowserAutofillOverlayView(state: state))
+        let empty = controller.sizeThatFits(in: NSSize(width: 360, height: 10_000)).height
+        state.receipts = [key]
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let one = controller.sizeThatFits(in: NSSize(width: 360, height: 10_000)).height
+        state.receipts = BrowserCaptureReceipt.merging(token, into: state.receipts)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let two = controller.sizeThatFits(in: NSSize(width: 360, height: 10_000)).height
+        XCTAssertGreaterThan(one, empty); XCTAssertGreaterThan(two, one + 60, "the second card adds height instead of replacing the first")
     }
 }

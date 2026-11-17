@@ -81,6 +81,7 @@ struct AccountRow: View {
         .contextMenu {
             CargoAccountActions(service: model.cargo, ids: model.cargoSelection.contains(account.id) ? Array(model.cargoSelection) : [account.id])
             Divider()
+            BrowserLoginButton(account: account)
             BrowserMenu(account: account)
             Divider()
             Button("Open confirmations") {
@@ -605,10 +606,15 @@ struct AccountEditor: View {
                         }
                         Divider()
                     }
-                    Button { model.addAttachments(to: account); if let fresh = model.selected { account.attachments = fresh.attachments } } label: {
-                        Label("Add file", systemImage: "paperclip")
+                    HStack(spacing: 8) {
+                        Button { model.addAttachments(to: account); if let fresh = model.selected { account.attachments = fresh.attachments } } label: {
+                            Label("Add file", systemImage: "paperclip")
+                        }
+                        .buttonStyle(.link).font(.ui(12))
+                        Text("or paste a screenshot or file with ⌘V").font(.ui(11)).foregroundStyle(.tertiary)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.link).font(.ui(12)).padding(.horizontal, 12).frame(height: 34)
+                    .padding(.horizontal, 12).frame(height: 34)
                 }
                 .background(card)
 
@@ -631,6 +637,13 @@ struct AccountEditor: View {
             }
             .padding(20)
         }
+        // A text view drops pasted images, so ⌘V with an image or file on the
+        // clipboard attaches it to this account wherever focus is.
+        .background(PasteAttachmentCatcher { pasteboard in
+            guard model.pasteAttachments(from: pasteboard, to: account) else { return false }
+            if let fresh = model.accounts.first(where: { $0.id == account.id }) { account.attachments = fresh.attachments }
+            return true
+        })
         .onChange(of: account) { _, new in
             guard model.loginConflict(new.login, excluding: new.id) == nil else { return }
             model.update(new)

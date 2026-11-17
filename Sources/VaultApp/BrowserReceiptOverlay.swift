@@ -15,6 +15,8 @@ import VaultCore
     private var contentIsCurrent: (() -> Bool)?
     private var recentSignature = ""
     private var recentAt: TimeInterval = 0
+    /// Receipts on screen for `accountID`, newest first.
+    private(set) var receipts: [BrowserCaptureReceipt] = []
     #if DEBUG
     private var lastDiagnostic = ""
     #endif
@@ -32,11 +34,22 @@ import VaultCore
         let signature = [account.id.uuidString, receipt.detail.rawValue, receipt.outcome.rawValue, receipt.value ?? "", receipt.observedValue ?? ""].joined(separator: "\n")
         let now = ProcessInfo.processInfo.systemUptime
         guard signature != recentSignature || now - recentAt > 8 else { return }
-        dismiss()
-        let view = ReceiptOverlayView(receipt: receipt, accountName: account.login, displayName: account.displayName,
-            close: { [weak self] in self?.dismiss() })
-        present(view, accountID: account.id, profile: profile, executable: executable, title: "Vault save receipt")
+        // Keep the cards already shown for this account; another account starts fresh.
+        let shown = accountID == account.id && contentIsCurrent == nil ? receipts : []
+        let list = BrowserCaptureReceipt.merging(receipt, into: shown)
+        presentReceipts(list, account: account, profile: profile, executable: executable)
         recentSignature = signature; recentAt = now
+    }
+
+    private func presentReceipts(_ list: [BrowserCaptureReceipt], account: Account, profile: URL, executable: URL) {
+        let view = ReceiptStackView(receipts: list, accountName: account.login, displayName: account.displayName,
+            close: { [weak self] id in
+                guard let self else { return }
+                let rest = self.receipts.filter { $0.id != id }
+                if rest.isEmpty { self.dismiss() } else { self.presentReceipts(rest, account: account, profile: profile, executable: executable) }
+            })
+        present(view, accountID: account.id, profile: profile, executable: executable, title: "Vault save receipt")
+        receipts = list
     }
 
     func present<Content: View>(_ view: Content, accountID: UUID, profile: URL, executable: URL,
@@ -80,7 +93,7 @@ import VaultCore
         panel?.orderOut(nil); panel?.contentView = nil; panel?.close(); panel = nil
         hostingController = nil; contentIsCurrent = nil; measureContent = nil
         self.accountID = nil; profile = nil; executable = nil
-        recentSignature = ""; recentAt = 0
+        recentSignature = ""; recentAt = 0; receipts = []
     }
 
     private func tick() {
@@ -145,10 +158,29 @@ private final class ReceiptPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Every receipt still on screen for one account, newest first. Only the top
+/// card repeats the account, so two saves read as one group.
+struct ReceiptStackView: View {
+    let receipts: [BrowserCaptureReceipt]
+    let accountName: String
+    let displayName: String
+    let close: (UUID) -> Void
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(Array(receipts.enumerated()), id: \.element.id) { index, receipt in
+                ReceiptOverlayView(receipt: receipt, accountName: accountName, displayName: displayName,
+                                   showsAccount: index == 0, close: { close(receipt.id) })
+            }
+        }
+        .frame(width: 360).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct ReceiptOverlayView: View {
     let receipt: BrowserCaptureReceipt
     let accountName: String
     let displayName: String
+    var showsAccount = true
     let close: () -> Void
     @State private var copiedValue: String?
     private var warning: Bool { receipt.outcome == .kept || receipt.outcome == .conflict }
@@ -179,7 +211,7 @@ struct ReceiptOverlayView: View {
                         .foregroundStyle(.secondary).frame(width: 28, height: 28).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Dismiss receipt").accessibilityLabel("Dismiss receipt")
             }
-            HStack(spacing: 10) {
+            if showsAccount { HStack(spacing: 10) {
                 Text(Account(displayName: displayName, login: accountName).initials)
                     .font(.ui(11, .bold)).foregroundStyle(.white)
                     .frame(width: 30, height: 30)
@@ -189,7 +221,7 @@ struct ReceiptOverlayView: View {
                     Text(accountName).font(.ui(11)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-            }
+            } }
             if let value = receipt.value { valueBox(warning ? "Saved in Vault" : "Saved value", value: value) }
             if let value = receipt.observedValue { valueBox("Detected on Steam · not saved", value: value) }
             if let label = receipt.fieldLabel, receipt.detail.isRedemption {

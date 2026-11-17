@@ -142,7 +142,7 @@ public final class BrowserCaptureTokens {
     private func digest(_ token: String) -> Data { Data(SHA256.hash(data: pepper + Data(token.utf8))) }
     public func issue(_ binding: AssistBinding) throws -> String {
         guard BrowserPagePolicy.validAccountName(binding.accountName), BrowserPagePolicy.validSteamID(binding.steamID),
-              BrowserAction.allCases.contains(where: { $0.url.absoluteString == binding.pageURL }) else { throw AssistError.invalidConfiguration }
+              BrowserAction.isLaunchPage(binding.pageURL) else { throw AssistError.invalidConfiguration }
         records = records.filter { $0.value.expiresAt > now() }
         guard records.count < 256 else { throw AssistError.unavailable }
         let token = try Self.random().base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

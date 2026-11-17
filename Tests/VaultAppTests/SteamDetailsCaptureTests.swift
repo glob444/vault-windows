@@ -78,17 +78,21 @@ final class SteamDetailsCaptureTests: XCTestCase {
     }
 
     @MainActor
-    func testCaptureRejectsOptOutUnselectedArchivedLockedAndOtherAccounts() throws {
+    func testCaptureRejectsArchivedLockedAndOtherAccountsButNotTheOldOptOut() throws {
         try withModel { model, _ in
             let original = model.accounts[0], id = original.id
-            @MainActor func capture(_ steamID: String) throws {
-                _ = try model.captureSteamDetail(accountID: id, steamID: steamID, page: apiPage, detail: .apiKey, value: apiKey)
+            @MainActor func capture(_ steamID: String) throws -> SteamDetailCaptureResult {
+                try model.captureSteamDetail(accountID: id, steamID: steamID, page: apiPage, detail: .apiKey, value: apiKey)
             }
             XCTAssertThrowsError(try capture("76561198000000002"))
-            var edited = original; edited.steamDetailsOptions?.enabled = false; model.update(edited)
-            XCTAssertThrowsError(try capture(steamID))
-            edited = original; edited.steamDetailsOptions?.selected = [.tradeURL]; model.update(edited)
-            XCTAssertThrowsError(try capture(steamID))
+            // Autosave is always on: the old switch and per-detail choices,
+            // still stored in older vaults, no longer stop a verified save.
+            var edited = original; edited.steamDetailsOptions?.enabled = false; edited.steamDetailsOptions?.selected = [.tradeURL]
+            model.update(edited)
+            XCTAssertEqual(try capture(steamID).outcome, .saved)
+            XCTAssertEqual(model.accounts[0].fields.map(\.value), [apiKey])
+            edited = original; edited.steamDetailsOptions = nil; model.update(edited)
+            XCTAssertEqual(try capture(steamID).outcome, .saved)
             edited = original; edited.archived = true; model.update(edited)
             XCTAssertThrowsError(try capture(steamID))
             model.update(original)
@@ -166,9 +170,10 @@ final class SteamDetailsCaptureTests: XCTestCase {
             XCTAssertEqual(model.browserCaptureReceipts[id]?.first?.value, second)
             XCTAssertEqual(try Data(contentsOf: model.store.documentURL), ciphertext)
             XCTAssertFalse(model.history!.entries.contains { $0.summary.contains(first) || $0.summary.contains(second) })
+            // Unselecting a detail no longer stops autosave; the same code is still recognised.
             var options = model.accounts[0].steamDetailsOptions!; options.selected.remove(.walletCode)
             model.setSteamDetailsOptions(options, for: id)
-            XCTAssertThrowsError(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: .walletCode, value: first, redemptionConfirmed: true))
+            XCTAssertEqual(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: .walletCode, value: first, redemptionConfirmed: true).outcome, .alreadySaved)
         }
     }
 
@@ -195,9 +200,10 @@ final class SteamDetailsCaptureTests: XCTestCase {
             XCTAssertEqual(duplicate.outcome, .alreadySaved)
             XCTAssertEqual(try Data(contentsOf: model.store.documentURL), ciphertext)
             XCTAssertFalse(model.history!.entries.contains { $0.summary.contains(first) || $0.summary.contains(second) })
+            // Unselecting a detail no longer stops autosave; the same code is still recognised.
             var options = model.accounts[0].steamDetailsOptions!; options.selected.remove(.gameKey)
             model.setSteamDetailsOptions(options, for: id)
-            XCTAssertThrowsError(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: .gameKey, value: first, redemptionConfirmed: true))
+            XCTAssertEqual(try model.captureSteamDetail(accountID: id, steamID: steamID, page: page, detail: .gameKey, value: first, redemptionConfirmed: true).outcome, .alreadySaved)
         }
     }
 

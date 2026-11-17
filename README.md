@@ -76,6 +76,10 @@ sheets use the normal importer and retain their originals. Duplicate logins are
 blocked, including archived accounts; existing duplicates are warned about without
 merging their data.
 
+Press ⌘V on an account to attach a copied screenshot, image, or Finder file as an
+encrypted attachment. Images are saved as PNG. Pasting text still goes to the
+focused field, so notes and fields paste as before.
+
 Account changes are recorded in a separate encrypted `history.bin`, using the same
 Keychain key. The History tab restores earlier versions, including passwords,
 Steam Guard material, fields, and attachment references. Typing is coalesced into
@@ -242,12 +246,13 @@ VAULT_TEST_CHROME='/path/to/Google Chrome for Testing.app/Contents/MacOS/Google 
   .build/tf2-runtime/node Tests/BrowserExtensionTests/signup-chrome-smoke.cjs
 ```
 
-In **Utilities → Auto-save from browser**, turn on the account’s toggle
-and choose Trade URL, API key, Profile URL, Wallet code, Game key, backpack.tf API key,
-and/or backpack.tf access token. Open the corresponding page
-using the buttons in that card or **Open in browser**. The extension reads the
-detail when it appears on the page and shows save confirmations in Vault’s
-**Utilities** card. It never adds banners or controls to Steam. The card’s **Saved in Vault**
+Auto-save is always on for an account with a valid SteamID64 and login name.
+Open a page from **Utilities → Quick links** (Steam API key, Redeem wallet code,
+Buy backpack expanders with a quantity of 1 to 10, backpack.tf API key & access
+token, Trade URL, Profile, Activate game key) or from **Misc**. The extension reads
+Trade URL, API key, Profile URL, Wallet code, Game key, backpack.tf API key and
+backpack.tf access token when they appear on the page, and shows a save
+confirmation for each one; the backpack.tf key and token each get their own card. It never adds banners or controls to Steam. The card’s **Saved in Vault**
 section shows saved URLs and offers reveal/copy controls for keys and codes.
 Existing values, conflicts, and failures have distinct
 messages; a save failure never displays a success confirmation.
@@ -316,7 +321,8 @@ browser, and proxy policy changes revoke the grant. Restart an already running
 account browser once after upgrading to unload older scripts. This preserves its
 cookies and saved passwords.
 
-Use **Open in browser** in an account's context menu or **Utilities** tab. Every action
+Use **Log in in browser** in an account's context menu or **Utilities** tab to open Steam's login page;
+every other page and **Close account browser** are under **Misc** next to it. Every action
 opens only that account's persistent profile. Profile, inventory, trade offers,
 API key, profile settings, groups, account details, Community and login are supported. **Close account browser** stops processes
 belonging to that profile without deleting its cookies or touching other profiles.

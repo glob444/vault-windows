@@ -91,7 +91,7 @@ import VaultCore
 
     func showReceipt(_ receipt: BrowserCaptureReceipt, account: Account) {
         if let state = autofillStates[account.id] {
-            state.receipt = receipt
+            state.receipts = BrowserCaptureReceipt.merging(receipt, into: state.receipts)
             state.collapsed = false
             showAutofill(account: account, state: state)
             return
@@ -109,7 +109,7 @@ import VaultCore
             for argument in process.arguments where argument.hasPrefix(prefix) {
                 let suffix = String(argument.dropFirst(prefix.count))
                 guard let id = UUID(uuidString: suffix), try previous.route(for: id) != settings.route(for: id) else { continue }
-                throw SteamWebError.steam("Close this account’s browser from Open in browser → Close account browser, then apply the network change. Reopen it to use the new route.")
+                throw SteamWebError.steam("Close this account’s browser from Misc → Close account browser, then apply the network change. Reopen it to use the new route.")
             }
         }
     }
@@ -124,9 +124,13 @@ import VaultCore
     func resumeSteamRegistration(accountID: UUID) async {
         await openPage(accountID: accountID, action: nil, signup: true)
     }
-    func open(accountID: UUID, action: BrowserAction) async { await openPage(accountID: accountID, action: action) }
+    /// `page` replaces the action's default URL only with another launch page,
+    /// such as a different backpack expander quantity.
+    func open(accountID: UUID, action: BrowserAction, page: URL? = nil) async {
+        await openPage(accountID: accountID, action: action, page: page)
+    }
     func openPasswordManager(accountID: UUID) async { await openPage(accountID: accountID, action: nil) }
-    private func openPage(accountID: UUID, action: BrowserAction?, signup: Bool = false) async {
+    private func openPage(accountID: UUID, action: BrowserAction?, page: URL? = nil, signup: Bool = false) async {
         guard let model, model.unlocked, let account = model.accounts.first(where: { $0.id == accountID }) else { return }
         if signup {
             guard account.steamRegistration?.pending == true, account.login.isEmpty, account.password.isEmpty,
@@ -154,7 +158,7 @@ import VaultCore
             guard model.unlocked, model.accounts.first(where: { $0.id == accountID }) == current, !current.archived,
                   signup || BrowserPagePolicy.validAccountName(current.login) else { throw AssistError.unavailable }
             try installNativeHost(profile: profile, socketPath: socketPath, accountID: accountID, signup: signup)
-            var destination = signup ? SteamRegistrationPolicy.url : action?.url ?? Self.passwordManagerURL
+            var destination = signup ? SteamRegistrationPolicy.url : action.map { page ?? $0.url } ?? Self.passwordManagerURL
             if signup {
                 let port = try await server.start()
                 guard model.unlocked, model.accounts.first(where: { $0.id == accountID }) == current else { throw AssistError.unavailable }
@@ -175,23 +179,25 @@ import VaultCore
                 components.fragment = String(decoding: try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), as: UTF8.self)
                 destination = components.url!
             } else if let action {
+                let target = page ?? action.url
+                guard BrowserAction.isLaunchPage(target.absoluteString) else { throw AssistError.invalidConfiguration }
                 let port = try await server.start()
                 guard model.unlocked, model.accounts.first(where: { $0.id == accountID }) == current else { throw AssistError.unavailable }
                 automaticFillGrants.revoke(accountID: accountID)
                 var payload: [String: Any] = ["protocolVersion": 2, "purpose": "login", "extensionId": extensionID,
-                    "accountID": accountID.uuidString, "accountName": current.login, "targetUrl": action.url.absoluteString,
+                    "accountID": accountID.uuidString, "accountName": current.login, "targetUrl": target.absoluteString,
                     "launchToken": try launchGrants.issue(accountID: accountID, lifetime: 120),
                     "expiresAt": Date().timeIntervalSince1970 * 1000 + 120_000]
-                if let steamID = current.steamID, BrowserPagePolicy.validSteamID(steamID),
-                   let options = current.steamDetailsOptions, options.enabled, !options.selected.isEmpty {
-                    let binding = AssistBinding(accountID: accountID, accountName: current.login, steamID: steamID, pageURL: action.url.absoluteString)
+                // Autosave is always on whenever Vault can match the browser to this account.
+                if let steamID = current.steamID, BrowserPagePolicy.validSteamID(steamID) {
+                    let binding = AssistBinding(accountID: accountID, accountName: current.login, steamID: steamID, pageURL: target.absoluteString)
                     guard let token = try captureTokens?.issue(binding) else { throw AssistError.unavailable }
                     payload.removeValue(forKey: "purpose")
                     payload["steamid64"] = steamID
                     payload["endpoint"] = "http://127.0.0.1:\(port)/api/browser/capture"
                     payload["token"] = token
                     payload["expiresAt"] = Date().timeIntervalSince1970 * 1000 + BrowserCaptureTokens.lifetime * 1000
-                    payload["selected"] = SteamDetail.allCases.filter { options.selected.contains($0) }.map(\.rawValue)
+                    payload["selected"] = SteamDetail.allCases.map(\.rawValue)
                 }
                 let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
                 var components = URLComponents(string: "http://127.0.0.1:\(port)/browser/capture")!
@@ -479,7 +485,6 @@ import VaultCore
                                        observedSteamID: statusOnly ? input.steamid64 : input.observedSteamid64, page: input.pageUrl)
             guard let model, model.unlocked, let account = model.accounts.first(where: { $0.id == input.accountID }),
                   account.login == input.accountName, account.steamID == input.steamid64, !account.archived,
-                  account.steamDetailsOptions?.enabled == true, account.steamDetailsOptions?.selected.contains(input.detail) == true,
                   SteamCapturePolicy.allows(input.detail, on: input.pageUrl) else { throw AssistError.denied }
             try requireBrowserRoute(accountID: account.id)
             if statusOnly {

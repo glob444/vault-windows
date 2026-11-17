@@ -44,37 +44,30 @@ struct AccountUtilitiesView: View {
                     Spacer()
                 }
                 SteamDetailsCard(accountID: account.id)
-                backpackCard
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         Image(systemName: "globe").font(.system(size: 19)).foregroundStyle(.blue)
                             .frame(width: 36, height: 36).background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Account browser").font(.ui(14, .semibold))
-                            Text("Separate Chrome profile for this account.").font(.ui(11)).foregroundStyle(.secondary)
+                            Text(model.browser.availabilityText).font(.ui(11)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
                     }
-                    Text(model.browser.availabilityText)
-                        .font(.ui(11)).foregroundStyle(.secondary)
-                    Text("Open a Steam page below to automatically fill this account’s login if Steam asks you to sign in. The Vault Autofill card appears at the bottom-right of this account’s browser. Use it to refill the login or enter a Guard code. On other sites, choose Sign in through Steam first. Keep Vault unlocked.")
-                        .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        BrowserMenu(account: account)
+                    HStack(spacing: 10) {
+                        BrowserLoginButton(account: account, prominent: true)
+                        BrowserMenu(account: account).fixedSize()
                         Spacer()
                     }
-                    BrowserLinkButton(title: "Chrome passwords", url: AccountBrowserService.passwordManagerURL,
-                                      open: { Task { await model.browser.openPasswordManager(accountID: account.id) } },
-                                      copy: { model.copyText(AccountBrowserService.passwordManagerURL.absoluteString) })
-                        .font(.ui(11))
                     HStack(spacing: 12) {
                         Button("Copy login") { model.copyText(account.login) }.disabled(account.login.isEmpty)
                         Button("Copy password") { model.copyText(account.password) }.disabled(account.password.isEmpty)
                         Button("Copy Guard code") { model.copy(account) }.disabled(account.guardSecrets?.sharedSecretData == nil)
                     }.buttonStyle(.link).font(.ui(11))
-                    Text("Login fills once after opening a page from Vault and leaves any input you’ve already entered alone. You control Sign in. On Steam’s code screen, click Autofill code in the corner card; Steam may then continue. Reopen a page from Vault after unlocking to reconnect.")
+                    Text("Vault fills the login once and leaves anything you typed alone. You click Sign in. On Steam’s code screen, click Autofill code in the Vault card at the bottom-right of the browser. Keep Vault unlocked.")
                         .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(16).background(card)
+                backpackCard
                 HStack(spacing: 14) {
                     Button { model.openFolder(for: account) } label: { Label("Account files", systemImage: "folder") }
                     Spacer()

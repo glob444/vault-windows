@@ -16,6 +16,28 @@ final class SteamCaptureTests: XCTestCase {
             XCTAssertThrowsError(try SteamCapturePolicy.validatedValue(value, detail: .walletCode, page: page, steamID: "76561198000000001"))
         }
     }
+    func testExpanderQuantityPagesAreAClosedSetOfLaunchPages() throws {
+        for quantity in BrowserAction.expanderQuantities {
+            let url = BrowserAction.backpackExpandersURL(quantity: quantity).absoluteString
+            XCTAssertEqual(url, "https://store.steampowered.com/buyitem/440/5050/\(quantity)")
+            XCTAssertTrue(BrowserAction.isLaunchPage(url), url)
+        }
+        XCTAssertEqual(BrowserAction.expanderQuantities, 1...10)
+        // Out-of-range quantities clamp instead of building a new page.
+        XCTAssertEqual(BrowserAction.backpackExpandersURL(quantity: 0), BrowserAction.backpackExpandersURL(quantity: 1))
+        XCTAssertEqual(BrowserAction.backpackExpandersURL(quantity: 99), BrowserAction.backpackExpandersURL(quantity: 10))
+        for action in BrowserAction.allCases { XCTAssertTrue(BrowserAction.isLaunchPage(action.url.absoluteString), action.rawValue) }
+        for bad in ["https://store.steampowered.com/buyitem/440/5050/0", "https://store.steampowered.com/buyitem/440/5050/11",
+                    "https://store.steampowered.com/buyitem/440/5050/5?x=1", "https://store.steampowered.com/buyitem/440/5051/5",
+                    "http://store.steampowered.com/buyitem/440/5050/5", "https://store.steampowered.com/", "https://evil.test/"] {
+            XCTAssertFalse(BrowserAction.isLaunchPage(bad), bad)
+        }
+        let tokens = try BrowserCaptureTokens(extensionID: String(repeating: "a", count: 32))
+        let five = BrowserAction.backpackExpandersURL(quantity: 5).absoluteString
+        XCTAssertNoThrow(try tokens.issue(AssistBinding(accountID: UUID(), accountName: "account_one", steamID: "76561198000000001", pageURL: five)))
+        XCTAssertThrowsError(try tokens.issue(AssistBinding(accountID: UUID(), accountName: "account_one", steamID: "76561198000000001",
+                                                            pageURL: "https://store.steampowered.com/buyitem/440/5050/11")))
+    }
     func testGameKeyCaptureIsLimitedToTheExactHTTPSActivationPage() throws {
         let page = BrowserAction.activateGameKey.url.absoluteString
         XCTAssertEqual(page, "https://store.steampowered.com/account/registerkey")

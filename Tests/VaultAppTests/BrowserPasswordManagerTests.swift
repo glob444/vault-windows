@@ -9,7 +9,8 @@ final class BrowserPasswordManagerTests: XCTestCase {
         let (model, root) = try fixture()
         defer { model.browser.lock(); try? FileManager.default.removeItem(at: root) }
         var a = model.accounts[0]
-        a.steamDetailsOptions = SteamDetailsOptions(); a.steamDetailsOptions?.enabled = true
+        // No opt-in: autosave is always on.
+        a.steamDetailsOptions = nil
         model.update(a); model.selectedID = model.accounts[1].id
         let value = "0123456789ABCDEF0123456789ABCDEF"
         _ = try model.captureSteamDetail(accountID: a.id, steamID: a.steamID!, page: "https://steamcommunity.com/dev/apikey", detail: .apiKey, value: value)
