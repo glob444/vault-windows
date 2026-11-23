@@ -92,7 +92,8 @@ final class VaultModel: ObservableObject {
     @Published var selectedID: UUID? {
         didSet { if oldValue != selectedID, let oldValue { flushHistory(for: oldValue) } }
     }
-    @Published var showDetails = false
+    /// The main window opens expanded (list + details); the footer button collapses it.
+    @Published var showDetails = true
     @Published var searchText = ""
     /// nil = all groups; a group id filters to it; `archivedFilter` shows archived accounts instead.
     @Published var filterGroupID: UUID?
@@ -977,6 +978,9 @@ final class VaultModel: ObservableObject {
         updateDockVisibility()
         NSApp.activate(ignoringOtherApps: true)
         installDebugHooks()
+        // Opening the main window while locked asks for Touch ID straight away,
+        // instead of waiting for a click on Unlock. The test app keeps its own flow.
+        if kind == "main", !unlocked, Bundle.main.bundleIdentifier != "local.vault.testing" { unlock() }
     }
     func windowDidDisappear(_ kind: String = "main") {
         flushAllHistory()
