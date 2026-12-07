@@ -50,7 +50,15 @@ final class CargoGrantServiceTests: XCTestCase {
         XCTAssertTrue(model.history!.entries.contains { $0.summary == "Granted to Cargo" })
         XCTAssertTrue(model.history!.entries.contains { $0.summary == "Revoked from Cargo" })
     }
-    func testRegrantDeletesOldFileBeforeLoginAndFailedReplacementStaysRevoked() async throws {
+    func testArchivedAccountIsNeverGranted() async throws {
+        let (model, handoff, account, _) = try fixture()
+        let service = CargoGrantService(model: model, handoff: handoff, readRecipient: { Data() }, login: { _,_,_ in try Self.tokens() })
+        model.setArchived(account.id, true)
+        service.grant(account.id); try await finish(service)
+        XCTAssertFalse(handoff.exists(steamID: account.steamID!))
+        XCTAssertNil(model.accounts[0].cargoGrant)
+    }
+        func testRegrantDeletesOldFileBeforeLoginAndFailedReplacementStaysRevoked() async throws {
         let (model, handoff, account, pairing) = try fixture(), tokens = try Self.tokens()
         let sealed = try tokens.withBytes { try CargoHandoff.seal(account: account, clientToken: $0, webToken: $1, pairing: pairing, route: nil) }
         try handoff.write(sealed); XCTAssertTrue(model.saveCargoGrant(sealed.metadata, accountID: account.id))
@@ -135,6 +143,86 @@ final class CargoGrantServiceTests: XCTestCase {
         service.reconcile()
         XCTAssertEqual(service.messages[account.id], "Grant file missing; grant again.")
     }
+    func testTargetSelectionStagesExactFingerprintAndConfirmationRoutesGrantAndRevocation() async throws {
+        let (model, normal, account, pairing) = try fixture()
+        let testing = CargoHandoff(directory: normal.directory.deletingLastPathComponent().appendingPathComponent("test-handoff"))
+        let tokens = try Self.tokens()
+        defer { tokens.zeroize() }
+        let old = try tokens.withBytes { try CargoHandoff.seal(account: account, clientToken: $0, webToken: $1, pairing: pairing, route: nil) }
+        try normal.write(old); XCTAssertTrue(model.saveCargoGrant(old.metadata, accountID: account.id))
+        let normalKey = try CargoPublicKey(role: .recipient, publicKey: pairing.cargoPublicKey!)
+        let testKey = try CargoPublicKey(role: .recipient, publicKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)
+        var reads: [CargoDestination] = [], logins = 0
+        let service = CargoGrantService(model: model, allowsTestDestination: true,
+            handoffs: { $0 == .cargo ? normal : testing }, readRecipient: { target in
+                reads.append(target); return try (target == .cargo ? normalKey : testKey).encoded()
+            }, login: { _, _, _ in
+                logins += 1
+                XCTAssertFalse(normal.exists(steamID: account.steamID!))
+                XCTAssertFalse(testing.exists(steamID: account.steamID!))
+                XCTAssertNotNil(model.accounts[0].cargoGrant?.revokedAt)
+                return try Self.tokens()
+            })
+        service.selectDestination(.cargoTest); service.preparePin()
+        XCTAssertEqual(reads, [.cargoTest]); XCTAssertEqual(service.candidateDestination, .cargoTest)
+        XCTAssertEqual(service.candidate?.fingerprint, testKey.fingerprint)
+        XCTAssertEqual(model.document?.cargoPairing, pairing)
+        XCTAssertTrue(normal.exists(steamID: account.steamID!)); XCTAssertFalse(FileManager.default.fileExists(atPath: testing.directory.path))
+        service.confirmPin()
+        XCTAssertEqual(model.document?.cargoPairing?.destination, .cargoTest)
+        XCTAssertEqual(model.document?.cargoPairing?.cargoFingerprint, testKey.fingerprint)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: testing.signingPublicURL.path))
+        // Pairing does not transfer or revoke any existing account grant.
+        XCTAssertTrue(normal.exists(steamID: account.steamID!)); XCTAssertEqual(logins, 0)
+        service.reconcile(); XCTAssertNil(service.messages[account.id])
+        service.grant(account.id); try await finish(service)
+        XCTAssertEqual(logins, 1); XCTAssertNil(service.messages[account.id]?.range(of: "Couldn’t"))
+        XCTAssertFalse(normal.exists(steamID: account.steamID!)); XCTAssertTrue(testing.exists(steamID: account.steamID!))
+        XCTAssertEqual(model.accounts[0].cargoGrant?.destination, .cargoTest)
+        XCTAssertEqual(model.accounts[0].webSession, account.webSession)
+        // Changing the current pin must not redirect revoke away from the grant.
+        service.selectDestination(.cargo); service.preparePin(); service.confirmPin()
+        XCTAssertEqual(model.document?.cargoPairing?.destination, .cargo)
+        service.revoke([account.id])
+        XCTAssertFalse(testing.exists(steamID: account.steamID!))
+        XCTAssertNotNil(model.accounts[0].cargoGrant?.revokedAt)
+        XCTAssertEqual(model.accounts[0].cargoGrant?.destination, .cargoTest)
+    }
+
+    func testCrossTargetFailedRegrantRemovesBothFilesBeforeLoginAndKeepsOldDestinationRevoked() async throws {
+        let (model, normal, account, pairing) = try fixture()
+        let testing = CargoHandoff(directory: normal.directory.deletingLastPathComponent().appendingPathComponent("test-handoff"))
+        let tokens = try Self.tokens(); defer { tokens.zeroize() }
+        let old = try tokens.withBytes { try CargoHandoff.seal(account: account, clientToken: $0, webToken: $1, pairing: pairing, route: nil) }
+        try normal.write(old); XCTAssertTrue(model.saveCargoGrant(old.metadata, accountID: account.id))
+        var target = pairing; target.destination = .cargoTest
+        let stale = try tokens.withBytes { try CargoHandoff.seal(account: account, clientToken: $0, webToken: $1, pairing: target, route: nil) }
+        try testing.write(stale); XCTAssertTrue(model.saveCargoPairing(target))
+        let service = CargoGrantService(model: model, allowsTestDestination: true,
+            handoffs: { $0 == .cargo ? normal : testing }, readRecipient: { _ in Data() }, login: { _, _, _ in
+                XCTAssertFalse(normal.exists(steamID: account.steamID!)); XCTAssertFalse(testing.exists(steamID: account.steamID!))
+                throw CargoHandoffError.invalidToken
+            })
+        service.grant(account.id); try await finish(service)
+        XCTAssertFalse(normal.exists(steamID: account.steamID!)); XCTAssertFalse(testing.exists(steamID: account.steamID!))
+        XCTAssertEqual(model.accounts[0].cargoGrant?.destination, .cargo)
+        XCTAssertNotNil(model.accounts[0].cargoGrant?.revokedAt)
+    }
+
+    func testNormalAppRejectsTestTargetAndChangingStagedTargetClearsCandidate() throws {
+        let (model, normal, _, pairing) = try fixture()
+        var reads = 0
+        let key = try CargoPublicKey(role: .recipient, publicKey: pairing.cargoPublicKey!)
+        let service = CargoGrantService(model: model, allowsTestDestination: false,
+            handoffs: { _ in normal }, readRecipient: { _ in reads += 1; return try key.encoded() },
+            login: { _, _, _ in XCTFail(); return try Self.tokens() })
+        service.selectDestination(.cargoTest)
+        XCTAssertEqual(service.selectedDestination, .cargo); XCTAssertEqual(reads, 0)
+        service.preparePin(); XCTAssertNotNil(service.candidate)
+        service.selectDestination(.cargo); XCTAssertNil(service.candidate); XCTAssertNil(service.candidateDestination)
+        service.confirmPin(); XCTAssertEqual(model.document?.cargoPairing, pairing)
+    }
+
 }
 
 private actor CargoGuardTestClock {

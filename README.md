@@ -5,7 +5,7 @@ Native macOS authenticator and account notebook for Multibot Manager. Spec: `../
 - `Sources/VaultCore` — encrypted storage, Steam clients, proxy routing, Steam Guard math, and imports.
 - `Sources/VaultTransport` — an in-memory libcurl transport linked to macOS's system library.
 - `Sources/VaultApp` — SwiftUI menu bar app + main window.
-- `scripts/build-app.sh` — builds and verifies `build/Vault.app` using a valid signing identity; never falls back to ad hoc signing.
+- `scripts/build-app.sh` — builds and verifies `build/Vault.app` using a valid signing identity; never falls back to ad hoc signing. If `/Applications/Vault.app` exists, it is replaced with the new build so Spotlight and Finder never open an old copy.
 
 ```
 swift test
@@ -127,6 +127,17 @@ Draft edits do not change routing until **Apply changes** succeeds. **Test saved
 proxy** sends a clock request to Steam through the saved route; it never tests a
 direct route or claims to verify the proxy provider's public exit IP.
 
+**Separate IP for each account** (Settings → Network) is for providers with
+sticky ports, where every port of one gateway keeps its own exit IP. When on,
+each account set to **Use global** connects to the global proxy on its own port
+from the range you enter; the port is saved with the vault and never shared or
+moved. New accounts get the next free port when they are saved. An account
+without a port (the range is full) is blocked instead of sharing one. Requests
+that belong to no account, such as Steam's clock, keep the proxy's own port.
+Custom and direct accounts are unaffected. Because such an IP changes every so
+often, Vault asks where the port exits each time that account's browser opens.
+Vault cannot promise that the provider never gives two ports the same IP.
+
 When a proxy is required, Vault's sign-in, token refresh, confirmation list,
 approve/deny, and detail requests either use that proxy or fail. TLS verification
 is required, redirects are not followed, and no direct retries, PAC rules, bypass
@@ -192,7 +203,11 @@ email verification, and final submission yourself.
 
 The capture follows the email-verification redirect to the final signup form.
 After submission, a matching signed-in login and SteamID64 promote the draft into
-the normal account fields. Failed signup attempts remain drafts. If automatic
+the normal account fields. From then on the same browser also auto-saves the
+details it shows, such as the Web API key or the trade URL, exactly as a browser
+opened from Vault does; it does not need to be closed and reopened first.
+Autofill and the toolbar popup reconnect when the browser is next opened from Vault.
+Failed signup attempts remain drafts. If automatic
 sign-in is unavailable, **Keep captured details as an account** retains the values
 and explicitly leaves signup unverified. Duplicate logins or SteamIDs never
 overwrite existing accounts. After finishing signup, click **Add SDA / Steam
@@ -347,6 +362,62 @@ after a browser restart without clearing cookies or other profile data. The
 bootstrap allows up to 12 seconds for Chrome to register its worker on startup.
 Browser sessions are separate from Vault's session used for confirmations.
 
+### Browser brand
+
+Chrome for Testing tells websites its brand is "Chromium". Regular Chrome says
+"Google Chrome", so "Chromium" marks an account browser as unusual. With Chrome for
+Testing, Vault loads a second extension, copied to
+`~/Library/Application Support/Vault/Browser/BrowserBrand/`, that makes the browser
+report the "Google Chrome" brand as well. Nothing else about the browser changes:
+the version, operating system and device stay real. It is not loaded with regular
+Chrome, which already reports this brand.
+
+- The extension uses the browser's own override (`chrome.debugger`), so request
+  headers, pages, frames, workers and service workers give the same answer. Vault
+  starts the browser with `--silent-debugger-extension-api` so no "is being
+  debugged" bar appears.
+- Vault's start page waits up to 3 seconds for the brand before it opens Steam.
+- An account stays signed in when the browser is updated to Chrome 158. Chrome 158
+  gives a browser with its own profile folder a new cookie key and deletes cookies
+  saved under the old one. Vault turns that off with
+  `--disable-features=KeychainKeyProviderUserDataDirProtection`, so cookies keep
+  using the "Chromium Safe Storage" keychain key, as they did before 158.
+- An account's tabs and session cookies come back after **Close account browser**.
+  Chrome 158 needs two things for that. Vault starts the browser with
+  `--restore-last-session`, and it closes the browser with `SIGINT`, which Chrome
+  treats as a normal quit. Chrome 158 saves no tabs when it gets `SIGTERM`. Vault
+  asks the browser itself to quit and lets it stop its own helper processes, so
+  cookies set just before the close are written out. A browser that has not quit
+  after 2 seconds is stopped by force, and its tabs may then not come back.
+  Chrome reopens those tabs before any extension runs. The
+  extension therefore blocks page loads until it has started, sets the brand on each
+  reopened tab, and then loads the tab once. A reopened tab can show a "blocked"
+  page for a moment first. If the extension never starts, pages in that browser stay
+  blocked. Vault copies the extension again the first time it opens a browser after
+  it starts, so close that browser, restart Vault and open the browser again.
+
+Known gaps:
+
+- Shared workers still report "Chromium". Dedicated workers and service workers
+  report "Google Chrome".
+- In a tab opened by a page (a link that opens a new tab) or by hand (a new tab
+  with a typed address), worker requests carry the brand header until the tab goes
+  to another page. Regular Chrome sends no brand header on worker requests. The
+  value is correct.
+- The brand carries the browser's real version number. An old Chrome for Testing
+  reports an old "Google Chrome" version, so keep it current.
+
+The live test opens Chrome for Testing with Vault's launch flags and both
+extensions, and reads the brand back from local pages only:
+
+```sh
+VAULT_TEST_CHROME='/path/to/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing' \
+  .build/tf2-runtime/node Tests/BrowserExtensionTests/brand-chrome-smoke.cjs
+```
+
+It checks a new profile and then reopens that profile 3 times, each time also
+opening a tab by hand, and checks that the old tabs and a session cookie come back. Set `VAULT_BRAND_REOPENS=30` to reopen it 30 times.
+
 Vault’s **password manager extension** uses the account already bound to each
 isolated Chrome profile. Opening a Steam page from that account in Vault authorizes
 one automatic login fill in the launched tab, including a redirect to Steam login.
@@ -452,10 +523,14 @@ SteamID64, Guard details, custom fields, attachments, and notes. **Utilities** h
 the backpack tool, account browser, and quick file/SteamID actions.
 
 Select an account → **Utilities** → **Check backpack**. Vault reports the live TF2
-capacity, occupied/free slots, account type, and owned expanders. **Review & use…**
-shows the account, exact item ID, capacity change, and consumption warning. It uses
-one owned expander only after that confirmation; it never buys items. Each expander
-adds 100 slots, capped at 4,000 ([Steam item description](https://steamcommunity.com/market/listings/440/Backpack%20Expander)).
+capacity, occupied/free slots, account type, and owned expanders. Choose
+**All** usable expanders or a **Specific amount**; expanders that would pass the
+4,000-slot limit are left unused. **Review & use…** shows the account, exact item
+IDs, capacity change, and consumption warning. Vault uses the chosen expanders only
+after that confirmation, one at a time in one Steam session: every item is checked
+first, each use must be confirmed by Steam before the next is sent, and the first
+problem stops the batch with no retry, reporting how many were used. It never buys
+items. Each expander adds 100 slots, capped at 4,000 ([Steam item description](https://steamcommunity.com/market/listings/440/Backpack%20Expander)).
 
 This follows [TF2Autobot's GC use-item flow](https://github.com/TF2Autobot/tf2autobot/blob/master/src/classes/TF2GC.ts),
 using `steam-user` 5.3.0 and `@tf2autobot/tf2` 1.4.0. Chrome, browser cookies, and
@@ -465,7 +540,7 @@ verifies its SteamID64, and connects to the TF2 item server. An active game/bot
 session elsewhere is not forcibly displaced. Email-code challenges report an
 explicit error rather than pretending the backpack is empty.
 
-Every operation has a 90-second deadline and logs off after completion. Credentials
+Every operation has a 90-second sign-in deadline, plus 30 seconds per expander when using them, and logs off after completion. Credentials
 travel only over private process pipes. The helper disables session persistence,
 auto-relogin, and inherited Node configuration. Vault lock, account deletion, or
 credential changes cancel the helper and clear its in-memory backpack state.

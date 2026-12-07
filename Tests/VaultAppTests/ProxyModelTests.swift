@@ -54,6 +54,46 @@ final class ProxyModelTests: XCTestCase {
         XCTAssertNoThrow(try model.requireExternalConnection(for: account.id))
         XCTAssertEqual(model.proxySettings.accounts[account.id.uuidString]?.endpoint, rule.endpoint)
     }
+    @MainActor func testEveryAccountIncludingOnesAddedLaterGetsItsOwnProxyPort() async throws {
+        let (model, root, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var settings = ProxySettings(); settings.enabled = true
+        settings.endpoint.host = "127.0.0.1"; settings.endpoint.port = "9"
+        settings.accountPorts = AccountPorts(); settings.accountPorts?.first = 1; settings.accountPorts?.last = 2
+        try model.saveProxySettings(settings)
+        XCTAssertEqual(try model.browserProxy(for: account.id)?.port, "1")
+        XCTAssertEqual(try model.store.load(key: model.key!).proxySettings?.accountPorts?.assigned, [account.id.uuidString: 1])
+
+        // Any ordinary save that adds an account also gives it a port, in the same write.
+        let added = Account(displayName: "Second", login: "second")
+        XCTAssertTrue(model.add(added))
+        XCTAssertEqual(try model.browserProxy(for: added.id)?.port, "2")
+        XCTAssertEqual(try model.browserProxy(for: account.id)?.port, "1")
+        XCTAssertEqual(try model.store.load(key: model.key!).proxySettings, model.proxySettings)
+        // Vault's own Steam requests know the new port too: the request reaches
+        // for the (closed) port instead of being refused for having none.
+        do { _ = try await model.steamNetwork.connection(for: added.id).send(URLRequest(url: URL(string: "https://vault-proxy-test.invalid/")!)); XCTFail() }
+        catch { guard case .connection? = error as? ProxyError else { return XCTFail("\(error)") } }
+
+        // An account save still cannot change routing or take a port away.
+        var stale = model.document!; stale.proxySettings = nil
+        XCTAssertTrue(model.persist(stale))
+        XCTAssertEqual(model.proxySettings.accountPorts?.assigned.count, 2)
+
+        // The range is full: the third account is saved but stays blocked, never on a shared port.
+        let third = Account(displayName: "Third", login: "third")
+        XCTAssertTrue(model.add(third))
+        XCTAssertThrowsError(try model.browserProxy(for: third.id)) { XCTAssertEqual($0 as? ProxyError, .portUnassigned) }
+        XCTAssertThrowsError(try model.saveProxySettings(model.proxySettings)) { XCTAssertEqual($0 as? ProxyError, .portsExhausted) }
+        var wider = model.proxySettings; wider.accountPorts?.last = 3
+        try model.saveProxySettings(wider)
+        XCTAssertEqual(try model.browserProxy(for: third.id)?.port, "3")
+
+        // Turning it off returns every account to the proxy's own port.
+        var off = model.proxySettings; off.accountPorts = nil
+        try model.saveProxySettings(off)
+        XCTAssertEqual(try model.browserProxy(for: added.id)?.port, "9")
+    }
     @MainActor func testInvalidDraftCannotReplaceActivePolicy() throws {
         let (model, root, _) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

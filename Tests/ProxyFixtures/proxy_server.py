@@ -119,6 +119,13 @@ def serve_tls(sock, initial=b""):
         if path == "/redirect":
             tls.sendall(("HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1:%d/leak\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % ports["direct"]).encode())
             return
+        if path == "/geo-down":
+            tls.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return
+        if path == "/geo":
+            body = b'{"ip":"203.0.113.9","country":"DE","timezone":"Europe/Berlin"}'
+            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+            return
         if path in ("/gzip", "/gzip-over-limit"):
             plain = b'{"success":true,"compressed":true}' if path == "/gzip" else b"x" * (8 * 1024 * 1024 + 1)
             body = gzip.compress(plain)

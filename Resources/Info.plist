@@ -24,5 +24,13 @@
     <key>NSSupportsAutomaticTermination</key><false/>
 	<key>ATSApplicationFontsPath</key>
 	<string>Fonts</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>local.vault.sidebar-item</string>
+			<key>UTTypeDescription</key><string>Vault sidebar item</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+		</dict>
+	</array>
 </dict>
 </plist>

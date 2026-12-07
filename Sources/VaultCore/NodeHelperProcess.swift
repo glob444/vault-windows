@@ -19,11 +19,13 @@ public final class NodeHelperProcess {
     public var isRunning: Bool { process.isRunning }
     public var relayPort: UInt16 { relay.port }
     public var destinationAudit: [String]? { relay.destinationAudit }
+    /// Longest allowed run: a 40-expander backpack batch.
+    public static let maxTimeout: TimeInterval = 1300
 
     public init(runtime: URL, script: URL, proxyEndpoint: ProxyEndpoint? = nil,
                 timeout: TimeInterval = 100, auditDestinations: Bool = false, receive: @escaping (Data) -> Void,
                 stopped: @escaping () -> Void) throws {
-        guard timeout > 0, timeout.isFinite, timeout <= 100,
+        guard timeout > 0, timeout.isFinite, timeout <= Self.maxTimeout,
               FileManager.default.isExecutableFile(atPath: "/usr/bin/sandbox-exec") else { throw Failure.unavailable }
         let runtime = runtime.resolvingSymlinksInPath(), script = script.resolvingSymlinksInPath()
         self.receive = receive; self.stopped = stopped

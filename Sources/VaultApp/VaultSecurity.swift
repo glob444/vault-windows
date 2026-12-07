@@ -48,6 +48,9 @@ final class VaultSecurity {
     func tick() {
         guard let model else { return }
         clearClipboardIfNeeded()
+        // Idle lock would stop a running expander batch midway, leaving its
+        // result uncertain. Manual lock and lock-on-sleep still apply.
+        if model.backpacks.values.contains(where: \.usingItem) { activity() }
         if VaultSecurityPolicy.shouldLock(unlocked: model.unlocked, idleSeconds: elapsed(since: lastActivity), timeout: model.preferences.autoLockSeconds) {
             model.lock()
         }

@@ -65,8 +65,14 @@ public struct CargoHandoff: Sendable {
     public init(directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Cargo Handoff", isDirectory: true)) {
         self.directory = directory
     }
-    public static var cargoPublicURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Cargo/pairing/cargo-recipient.pub")
+    public init(destination: CargoDestination) {
+        self.init(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(destination.displayName + " Handoff", isDirectory: true))
+    }
+    public static var cargoPublicURL: URL { cargoPublicURL(for: .cargo) }
+    public static func cargoPublicURL(for destination: CargoDestination) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(destination.displayName + "/pairing/cargo-recipient.pub")
     }
     public var signingPublicURL: URL { directory.appendingPathComponent("vault-signing.pub") }
     public static func fileName(steamID: String) -> String { CargoPublicKey.fingerprint(Data(steamID.utf8)) + ".grant" }
@@ -120,7 +126,7 @@ public struct CargoHandoff: Sendable {
         guard expires > at else { throw CargoHandoffError.invalidToken }
         let timestamp = ISO8601DateFormatter().string(from: at)
         let grantedAt = ISO8601DateFormatter().date(from: timestamp)!
-        let metadata = CargoGrant(grantID: grantID, grantedAt: grantedAt, tokenExpiresAt: expires)
+        let metadata = CargoGrant(grantID: grantID, grantedAt: grantedAt, tokenExpiresAt: expires, destination: pairing.destination)
         let signer = try Curve25519.Signing.PrivateKey(rawRepresentation: pairing.signingPrivateKey)
         let senderFingerprint = CargoPublicKey.fingerprint(signer.publicKey.rawRepresentation)
         let fileName = Self.fileName(steamID: steamID)

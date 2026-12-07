@@ -16,6 +16,12 @@ struct ProxySettingsPane: View {
     private var active: Bool { accountID.map { draft.requiresProxy(for: $0) } ?? draft.enabled }
     private var savedActive: Bool { accountID.map { model.proxySettings.requiresProxy(for: $0) } ?? model.proxySettings.enabled }
     private var dirty: Bool { draft != baseline }
+    /// The proxy this pane's saved settings route through, if any.
+    private var savedEndpoint: ProxyEndpoint? {
+        let settings = model.proxySettings
+        if let accountID { return settings.requiresProxy(for: accountID) ? (try? settings.route(for: accountID)) ?? nil : nil }
+        return settings.enabled ? settings.endpoint : nil
+    }
     private var custom: Bool { accountID == nil || rule.mode == .custom }
     private var endpoint: Binding<ProxyEndpoint> {
         Binding(get: { accountID == nil ? draft.endpoint : rule.endpoint }, set: { value in
@@ -30,6 +36,12 @@ struct ProxySettingsPane: View {
                 hero
                 routing
                 if custom { server }
+                if accountID == nil { ownPorts }
+                if !dirty, let saved = savedEndpoint {
+                    ProxyExitLocationRow(service: model.proxyLocations, endpoint: saved) {
+                        model.proxyLocations.refresh(model.proxySettings, force: [saved])
+                    }
+                }
                 coverage
                 if let feedback {
                     Label { Text(feedback).fixedSize(horizontal: false, vertical: true) } icon: {
@@ -113,7 +125,7 @@ struct ProxySettingsPane: View {
                     Text("Direct / off").tag(AccountProxyRule.Mode.direct)
                     Text("Custom proxy").tag(AccountProxyRule.Mode.custom)
                 }.pickerStyle(.segmented).labelsHidden()
-                Text(rule.mode == .inherit ? "Follows the global default, currently \(draft.enabled ? "proxy enabled" : "direct")." : rule.mode == .direct ? "Proxy is disabled for this account. Steam will see your direct connection’s IP, even if the global proxy is on." : "A dedicated proxy for this account. It stays enabled even when the global proxy is off.")
+                Text(rule.mode == .inherit ? "Follows the global default, currently \(draft.enabled ? "proxy enabled" : "direct").\(ownPortNote(accountID))" : rule.mode == .direct ? "Proxy is disabled for this account. Steam will see your direct connection’s IP, even if the global proxy is on." : "A dedicated proxy for this account. It stays enabled even when the global proxy is off.")
                     .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack {
@@ -162,6 +174,41 @@ struct ProxySettingsPane: View {
                 .font(.ui(10)).foregroundStyle(.secondary)
         }.padding(16).background(card).font(.ui(12))
     }
+    private func ownPortNote(_ id: UUID) -> String {
+        guard draft.enabled, draft.accountPorts != nil else { return "" }
+        if let port = model.proxySettings.ownPort(for: id) { return " This account connects to its own port \(port), so it has its own IP." }
+        return " This account gets its own port when you apply."
+    }
+    private var ownPorts: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Separate IP for each account").font(.ui(13, .semibold))
+                    Text("Each account set to Use global connects to its own port of this proxy. For providers with sticky ports, where every port keeps its own IP.")
+                        .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("Separate IP for each account", isOn: Binding(get: { draft.accountPorts != nil }, set: { on in
+                    draft.accountPorts = on ? baseline.accountPorts ?? AccountPorts() : nil
+                })).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(accent)
+            }
+            if let ports = draft.accountPorts {
+                HStack(alignment: .bottom, spacing: 10) {
+                    field("First port", text: port(\.first), placeholder: "10000").frame(width: 92)
+                    field("Last port", text: port(\.last), placeholder: "20000").frame(width: 92)
+                    Spacer(minLength: 4)
+                    Label(ports.assigned.isEmpty ? "Ports are given when you apply" : "\(ports.assigned.count) accounts have a port", systemImage: "person.2")
+                        .font(.ui(10, .medium)).foregroundStyle(accent).padding(.bottom, 9)
+                }
+                Text("New accounts get the next free port by themselves, before their first connection. Requests that belong to no account, such as Steam’s clock, keep port \(draft.endpoint.port.isEmpty ? "above" : draft.endpoint.port).")
+                    .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(card).font(.ui(12))
+    }
+    private func port(_ path: WritableKeyPath<AccountPorts, Int>) -> Binding<String> {
+        Binding(get: { (draft.accountPorts?[keyPath: path]).flatMap { $0 > 0 ? String($0) : nil } ?? "" },
+                set: { draft.accountPorts?[keyPath: path] = Int($0.filter(\.isNumber).prefix(5)) ?? 0 })
+    }
     private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.ui(10, .medium)).foregroundStyle(.secondary)
@@ -174,7 +221,8 @@ struct ProxySettingsPane: View {
             Text("WHEN PROXY IS ENABLED").font(.ui(9, .semibold)).tracking(1.2).foregroundStyle(.secondary)
             coverageRow("Sign-in & confirmations", detail: "Use the proxy or stop", icon: "checkmark.shield", color: accent)
             coverageRow("Account Chrome browser", detail: "Uses the saved proxy; keep Vault unlocked", icon: "globe", color: accent)
-            coverageRow("TF2 utilities", detail: "Blocked to prevent direct traffic", icon: "hand.raised", color: .secondary)
+            coverageRow("Game pictures & trailers", detail: "Not loaded in account browsers, to save proxy data", icon: "photo.on.rectangle", color: .secondary)
+            coverageRow("TF2 utilities", detail: "Use the account’s proxy through a restricted Steam relay, or stop", icon: "lock.shield", color: accent)
             coverageRow("Confirmation previews", detail: "Remote images and page resources disabled", icon: "photo", color: .secondary)
             Text("Applies to Vault. The separate Steam app, games, and browsers opened outside Vault are not routed by these settings.")
                 .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -219,7 +267,52 @@ struct ProxySettingsPane: View {
                 let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                 guard response.statusCode == 200, let body = json?["response"] as? [String: Any], body["server_time"] != nil else { throw SteamWebError.badResponse }
                 feedback = "Steam replied through the saved proxy. No direct route was used."; failed = false
+                if let saved = savedEndpoint { model.proxyLocations.refresh(model.proxySettings, force: [saved]) }
             } catch { feedback = error.localizedDescription; failed = true }
         }
+    }
+}
+
+/// Where the saved proxy exits, found in the background after saving. Account
+/// browsers use it for their timezone and language.
+private struct ProxyExitLocationRow: View {
+    @ObservedObject var service: ProxyLocationService
+    let endpoint: ProxyEndpoint
+    let recheck: () -> Void
+
+    var body: some View {
+        HStack(spacing: 9) {
+            switch service.state(for: endpoint) {
+            case .found(let locale):
+                Text(flag(locale.countryCode)).font(.system(size: 17))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Exits in \(locale.countryName)").font(.ui(12, .semibold))
+                    Text("Browser time \(locale.timeZone.replacingOccurrences(of: "_", with: " ")) · language \(locale.language)")
+                        .font(.ui(10)).foregroundStyle(.secondary)
+                }
+            case .checking, nil:
+                ProgressView().controlSize(.small)
+                Text("Finding where this proxy exits…").font(.ui(11)).foregroundStyle(.secondary)
+            case .failed:
+                Image(systemName: "questionmark.circle").foregroundStyle(.orange)
+                Text("Could not find where this proxy exits. Browsers use this Mac’s time and language.")
+                    .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            if service.isChecking(endpoint) {
+                if service.state(for: endpoint) != .checking { ProgressView().controlSize(.small) }
+            } else {
+                Button("Check again", action: recheck).buttonStyle(.plain).font(.ui(10, .medium)).foregroundStyle(Color.accentColor)
+                    .help("Asks a location service through this proxy. The service sees only the proxy’s IP.")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: 11).fill(Color(nsColor: .windowBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.06))))
+        .onAppear { if service.state(for: endpoint) == nil { recheck() } }
+    }
+
+    private func flag(_ country: String) -> String {
+        String(country.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }.map(Character.init))
     }
 }

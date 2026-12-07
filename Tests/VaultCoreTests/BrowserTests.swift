@@ -71,6 +71,22 @@ final class BrowserTests: XCTestCase {
         XCTAssertTrue(args.contains("--user-data-dir=\(profile.path)"))
         XCTAssertTrue(args.contains("--load-extension=/tmp/Extension folder"))
         XCTAssertFalse(args.contains("--new-window"), "Links should reuse the account's Chrome window")
+        XCTAssertFalse(args.contains(AccountBrowser.brandFlag))
+        XCTAssertTrue(args.contains(AccountBrowser.restoreFlag), "Tabs and session cookies come back after Vault closes the browser")
+        let featureSwitches = args.filter { $0.hasPrefix("--disable-features=") }
+        XCTAssertEqual(featureSwitches.count, 1, "Chrome reads only one --disable-features switch")
+        XCTAssertTrue(featureSwitches[0].dropFirst("--disable-features=".count).split(separator: ",").contains(Substring(AccountBrowser.cookieKeyFeature)),
+                      "Chrome 158 deletes the cookies older Chrome saved unless this feature is off")
+        let brand = URL(fileURLWithPath: "/tmp/Brand folder")
+        let branded = AccountBrowser.arguments(profile: profile, extensionDirectory: URL(fileURLWithPath: "/tmp/Extension folder"), url: BrowserAction.inventory.url, brandExtension: brand)
+        XCTAssertTrue(branded.contains("--load-extension=/tmp/Extension folder,/tmp/Brand folder"))
+        XCTAssertTrue(branded.contains("--disable-extensions-except=/tmp/Extension folder,/tmp/Brand folder"))
+        XCTAssertTrue(branded.contains(AccountBrowser.brandFlag))
+        // A browser opened before the brand was added reopens once to pick it up.
+        XCTAssertFalse(AccountBrowser.matchesNetwork(arguments: args, expected: branded))
+        XCTAssertTrue(AccountBrowser.matchesNetwork(arguments: branded, expected: branded))
+        // Without Vault's own extension loading, nothing is loaded at all.
+        XCTAssertFalse(AccountBrowser.arguments(profile: profile, extensionDirectory: nil, url: BrowserAction.inventory.url, brandExtension: brand).contains { $0.contains("Brand folder") || $0 == AccountBrowser.brandFlag })
         XCTAssertEqual(args.last, BrowserAction.inventory.url.absoluteString)
         let process = BrowserProcessInfo(pid: 10, parentPID: 1, arguments: [chrome.path] + args)
         let child = BrowserProcessInfo(pid: 11, parentPID: 10, arguments: ["chrome-helper"])
@@ -100,6 +116,25 @@ final class BrowserTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try AccountBrowser.close(profile: profile, executable: executable), 1)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNotNil(AccountBrowser.processArguments(pid: second), "Another account's browser must stay alive")
+    }
+    func testCloseStillClosesABrowserThatIgnoresTheRequest() async throws {
+        XCTAssertEqual(AccountBrowser.closeSignal, SIGINT, "Chrome 158 saves no tabs when closed with SIGTERM")
+        let executable = URL(fileURLWithPath: "/bin/sh")
+        let profile = URL(fileURLWithPath: "/tmp/vault-process-test-" + UUID().uuidString)
+        // Stands in for a browser that does not leave when asked, with one helper.
+        let stuck = try AccountBrowser.launch(executable: executable, arguments: ["-c", "trap '' INT; sleep 30 & wait", "--user-data-dir=\(profile.path)"])
+        defer { _ = try? AccountBrowser.close(profile: profile, executable: executable, grace: 0) }
+        var matched: [BrowserProcessInfo] = []
+        for _ in 0..<20 {
+            matched = AccountBrowser.profileProcesses(try AccountBrowser.processes(), profile: profile, executable: executable)
+            if matched.count >= 2 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertGreaterThanOrEqual(matched.count, 2)
+        XCTAssertGreaterThanOrEqual(try AccountBrowser.close(profile: profile, executable: executable, grace: 0.3), 2)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(AccountBrowser.processArguments(pid: stuck), "The browser is stopped after the wait")
+        for process in matched { XCTAssertNotEqual(AccountBrowser.processArguments(pid: process.pid), process.arguments, "No helper is left behind") }
     }
 
     func testHTTPFramingAndLimits() throws {

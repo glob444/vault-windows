@@ -109,7 +109,7 @@ import VaultCore
             return
         }
         guard let frame = Self.browserFrame(pid: front.processIdentifier) else {
-            diagnose("hidden: browser bounds unavailable"); panel.orderOut(nil)
+            diagnose("hidden: no browser window to pin to, or a file dialog is in front"); panel.orderOut(nil)
             return
         }
         if let size = measureContent?(), size.height > 0 {
@@ -136,18 +136,49 @@ import VaultCore
         return NSRect(x: area.maxX - width - 12, y: area.minY + 12, width: width, height: height)
     }
 
-    private static func browserFrame(pid: pid_t) -> NSRect? {
-        guard let screens = NSScreen.screens.first,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        for window in windows {
-            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
-                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.width >= 360, rect.height >= 240 else { continue }
-            // Window Server uses a top-left origin; AppKit uses bottom-left.
-            return NSRect(x: rect.minX, y: screens.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    /// The browser window the receipt is pinned to, or nil to hide it.
+    /// `windows` are the browser's own windows, front to back. macOS draws an
+    /// open or save dialog through its file-panel service, which keeps a window
+    /// with exactly the dialog's bounds: a front window with such a twin is a
+    /// file dialog, and the receipt would cover its buttons.
+    static func hostWindow(windows: [CGRect], filePanels: [CGRect]) -> CGRect? {
+        guard let front = windows.first else { return nil }
+        let isFileDialog = filePanels.contains {
+            abs($0.minX - front.minX) <= 1 && abs($0.minY - front.minY) <= 1 &&
+                abs($0.width - front.width) <= 1 && abs($0.height - front.height) <= 1
         }
-        return nil
+        return isFileDialog ? nil : front
+    }
+
+    private static let filePanelService = "com.apple.appkit.xpc.openAndSavePanelService"
+    private static func bounds(_ window: [String: Any], minimum: CGSize) -> CGRect? {
+        guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              rect.width >= minimum.width, rect.height >= minimum.height else { return nil }
+        return rect
+    }
+    private static func browserFrame(pid: pid_t) -> NSRect? {
+        let minimum = CGSize(width: 360, height: 240)
+        guard let screens = NSScreen.screens.first,
+              let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let windows = onScreen.compactMap { window in
+            (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid ? bounds(window, minimum: minimum) : nil
+        }
+        guard !windows.isEmpty else { return nil }
+        // The service's twin window is not marked on screen, so it needs the full list.
+        var services: [pid_t: Bool] = [:]
+        let filePanels = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { window -> CGRect? in
+            guard let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, owner != pid,
+                  let rect = bounds(window, minimum: minimum) else { return nil }
+            if services[owner] == nil {
+                services[owner] = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == filePanelService
+            }
+            return services[owner] == true ? rect : nil
+        }
+        guard let rect = hostWindow(windows: windows, filePanels: filePanels) else { return nil }
+        // Window Server uses a top-left origin; AppKit uses bottom-left.
+        return NSRect(x: rect.minX, y: screens.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 }
 

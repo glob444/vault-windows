@@ -7,8 +7,10 @@ import VaultCore
 
 /// Window and control sizes. One place to tune density.
 enum Metrics {
+    /// Expanded mode only: All accounts, Favorites, Groups.
+    static let sidebarWidth: CGFloat = 190
     static let listWidth: CGFloat = 300
-    static let detailsWidth: CGFloat = 470
+    static let detailsWidth: CGFloat = 500
     static let contentHeight: CGFloat = 560
     static let rowHeight: CGFloat = 56
     static let avatar: CGFloat = 36
@@ -42,6 +44,9 @@ final class VaultModel: ObservableObject {
     @Published var preferences = VaultPreferences.load() {
         didSet {
             preferences.save()
+            // Folding a sidebar section saves often; it must not reapply appearance or Dock state.
+            var others = preferences; others.collapsedSections = oldValue.collapsedSections
+            guard others != oldValue else { return }
             applyAppearance()
             updateDockVisibility()
             security.preferencesChanged()
@@ -53,7 +58,9 @@ final class VaultModel: ObservableObject {
     private var lockGeneration = UUID()
     private var didWarnAboutDuplicateLogins = false
     @Published private(set) var unlocked = false
-    @Published private(set) var document: VaultDocument?
+    @Published private(set) var document: VaultDocument? { didSet { tradeHoldStarts = TradeHold.starts(in: document?.accounts ?? []) } }
+    /// Parsed once per document change, not per row render.
+    private(set) var tradeHoldStarts: [UUID: Date] = [:]
     @Published private(set) var history: HistoryDocument?
     @Published private(set) var historyByteCount = 0
     private var pendingHistory: [UUID: (before: Account, task: Task<Void, Never>)] = [:]
@@ -62,13 +69,15 @@ final class VaultModel: ObservableObject {
     private let recoveryKeys: VaultRecoveryKeys?
     private let recoveryPreflight: () throws -> Void
     @Published var showingRecovery = false
+    @Published var showingGroups = false
     var recoveryArchiveURL: URL?
     @Published private(set) var recoveryBusy = false
     var recoveryAvailable: Bool { recoveryKeys != nil }
     enum HistoryAction: Hashable { case delete(UUID), deleteForever(UUID), clearHistory }
     private var historyAuthorizations: [HistoryAction: Date] = [:]
     @Published private(set) var keyProtection: KeyProtection?
-    @Published private(set) var now: Int64 = Int64(Date().timeIntervalSince1970)
+    let guardClock = SteamGuardClock()
+    var now: Int64 { guardClock.now }
     @Published private(set) var copiedID: UUID?
     @Published var timeSynced = false
     @Published var errorMessage: String?
@@ -83,6 +92,7 @@ final class VaultModel: ObservableObject {
     var browserCaptureReceipts: [UUID: [BrowserCaptureReceipt]] = [:]
     var browserReceiptDidCapture: ((BrowserCaptureReceipt, Account) -> Void)?
     lazy var browser = AccountBrowserService(model: self)
+    lazy var proxyLocations = ProxyLocationService(file: store.directory.appendingPathComponent("Browser/Proxy Locations.json"))
     @Published var guardSetupPresentation: SteamGuardSetupPresentation?
     lazy var guardSetup = SteamGuardSetupService(model: self)
     @Published var backpacks: [UUID: BackpackUtilityState] = [:]
@@ -99,6 +109,10 @@ final class VaultModel: ObservableObject {
     @Published var filterGroupID: UUID?
     @Published var archivedFilter = false
     @Published var deletedFilter = false
+    /// Shows starred accounts only (across groups).
+    @Published var favoritesFilter = false
+    /// Shows only accounts with no group (or whose group is gone).
+    @Published var ungroupedFilter = false
 
     let store: VaultStore
     let accountsDirectory: URL
@@ -146,7 +160,7 @@ final class VaultModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.security.tick()
-                self.now = await SteamTime.shared.now()
+                self.guardClock.update(await SteamTime.shared.now())
             }
         }
         if let timer { RunLoop.main.add(timer, forMode: .common) }
@@ -177,6 +191,7 @@ final class VaultModel: ObservableObject {
         self.store = store
         self.key = key
         self.document = document
+        self.tradeHoldStarts = TradeHold.starts(in: document?.accounts ?? [])
         self.accountsDirectory = accountsDirectory
         self.unlocked = key != nil && document != nil
         self.history = key != nil && document != nil ? history : nil
@@ -249,6 +264,7 @@ final class VaultModel: ObservableObject {
         security.unlocked()
         errorMessage = nil
         cargo.reconcile()
+        proxyLocations.refresh(opened.document.proxySettings ?? ProxySettings())
         warnAboutDuplicateLogins()
         purgeExpiredDeleted()
         if selectedID == nil { selectedID = filteredAccounts.first?.id }
@@ -285,7 +301,7 @@ final class VaultModel: ObservableObject {
         } else {
             result = try recovery.reset(loadKey: recoveryKeys.load, createKey: recoveryKeys.create, deleteKey: recoveryKeys.delete)
         }
-        selectedID = nil; filterGroupID = nil; archivedFilter = false; deletedFilter = false; searchText = ""
+        selectedID = nil; filterGroupID = nil; archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; searchText = ""
         failedFolderFiles.removeAll(); pendingSDAStore = nil
         didWarnAboutDuplicateLogins = false
         errorMessage = nil
@@ -301,6 +317,7 @@ final class VaultModel: ObservableObject {
         if passwordlessTestMode && !showingRecovery {
             flushAllHistory()
             browser.lock()
+            proxyLocations.lock()
             security.locked()
             statusMessage = disposableTestMode
                 ? "Test browser access revoked. This disposable test vault stays passwordless."
@@ -318,6 +335,7 @@ final class VaultModel: ObservableObject {
         signingIn = []
         loadingConfirmations = []
         browser.lock()
+        proxyLocations.lock()
         backpackUtility.lock()
         stopFolderWatcher()
         unlocked = false
@@ -338,7 +356,7 @@ final class VaultModel: ObservableObject {
 
     /// One-click sign-in: login, password and a fresh Guard code all come from the vault.
     func signIn(_ account: Account) {
-        guard unlocked, !signingIn.contains(account.id) else { return }
+        guard unlocked, !isArchived(account.id), !signingIn.contains(account.id) else { return }
         guard !account.password.isEmpty else { confirmationErrors[account.id] = "Add the account password first."; return }
         guard let secret = account.guardSecrets?.sharedSecret else { confirmationErrors[account.id] = "No Steam Guard secret on this account."; return }
         signingIn.insert(account.id)
@@ -396,7 +414,7 @@ final class VaultModel: ObservableObject {
     /// there, and after an accept/deny. So the accounts are only seen hitting
     /// Steam through their selected routes while you are actually looking.
     func refreshConfirmations(for account: Account) async {
-        guard account.webSession != nil, !loadingConfirmations.contains(account.id) else { return }
+        guard account.webSession != nil, !isArchived(account.id), !loadingConfirmations.contains(account.id) else { return }
         let generation = lockGeneration
         loadingConfirmations.insert(account.id)
         defer { if generation == lockGeneration { loadingConfirmations.remove(account.id) } }
@@ -418,7 +436,7 @@ final class VaultModel: ObservableObject {
 
     func confirmationDetails(_ confirmation: Confirmation, accountID: UUID) async throws -> ConfirmationDetails {
         let generation = lockGeneration
-        guard unlocked, let account = accounts.first(where: { $0.id == accountID }),
+        guard unlocked, let account = accounts.first(where: { $0.id == accountID }), !account.archived,
               confirmations[accountID]?.contains(where: { $0.id == confirmation.id && $0.nonce == confirmation.nonce }) == true else {
             throw SteamWebError.steam("This confirmation is no longer available. Refresh the list.")
         }
@@ -440,7 +458,7 @@ final class VaultModel: ObservableObject {
     }
 
     func respond(_ confs: [Confirmation], for account: Account, accept: Bool) async {
-        guard unlocked, !confs.isEmpty else { return }
+        guard unlocked, !confs.isEmpty, !isArchived(account.id) else { return }
         let generation = lockGeneration
         do {
             let c = try await client(for: account)
@@ -492,10 +510,15 @@ final class VaultModel: ObservableObject {
         // Account edits/imports/restores cannot replace routing. Only the atomic
         // saveProxySettings path is allowed to change the encrypted policy.
         proposed.proxySettings = document?.proxySettings
+        // The one exception: an account without a proxy port of its own is given
+        // one. No port already given moves, so no existing route changes. When
+        // the range is full the account stays without one and is blocked.
+        try? proposed.proxySettings?.assignPorts(to: proposed.accounts.map(\.id))
         proposed.cargoPairing = document?.cargoPairing
         guard proposed != document else { return true }
         do {
             try store.save(proposed, key: key)
+            if let settings = proposed.proxySettings, settings != document?.proxySettings { steamNetwork.adoptNewAccountPorts(settings) }
             replaceDocument(proposed)
             return true
         } catch {
@@ -509,15 +532,134 @@ final class VaultModel: ObservableObject {
     var groups: [VaultCore.Group] { document?.groups ?? [] }
     var accounts: [Account] { document?.accounts ?? [] }
 
+    /// Accounts in the current list and search, in sidebar order. Collapsed sections still count.
     var filteredAccounts: [Account] {
+        archivedFilter ? matchingAccounts : accountSections.flatMap(\.accounts)
+    }
+
+    private var matchingAccounts: [Account] {
         var list = accounts.filter { $0.archived == archivedFilter }
         if !archivedFilter, let g = filterGroupID { list = list.filter { $0.groupID == g } }
-        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty { list = list.filter { $0.displayName.lowercased().contains(q) || $0.login.lowercased().contains(q) } }
-        return list.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+        if !archivedFilter, favoritesFilter { list = list.filter(\.isFavorite) }
+        if !archivedFilter, ungroupedFilter { list = list.filter { !isKnownGroup($0.groupID) } }
+        if isSearching {
+            let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+            list = list.filter { $0.displayName.lowercased().contains(q) || $0.login.lowercased().contains(q) }
+        }
+        return preferences.accountSort.sorted(list)
+    }
+
+    var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// One sidebar section per group that has accounts to show, in group order.
+    /// Accounts without a group (or whose group is gone) come last.
+    struct AccountSection: Identifiable {
+        static let ungroupedID = "ungrouped"
+        let id: String
+        let group: VaultCore.Group?
+        let accounts: [Account]
+        var title: String { group?.name ?? "Ungrouped" }
+    }
+
+    var accountSections: [AccountSection] {
+        guard !archivedFilter else { return [] }
+        let list = matchingAccounts
+        var sections = groups.compactMap { group -> AccountSection? in
+            let members = list.filter { $0.groupID == group.id }
+            return members.isEmpty ? nil : AccountSection(id: group.id.uuidString, group: group, accounts: members)
+        }
+        let loose = list.filter { !isKnownGroup($0.groupID) }
+        if !loose.isEmpty { sections.append(AccountSection(id: AccountSection.ungroupedID, group: nil, accounts: loose)) }
+        return sections
+    }
+
+    private func isKnownGroup(_ id: UUID?) -> Bool {
+        guard let id else { return false }
+        return groups.contains { $0.id == id }
+    }
+
+    /// Live accounts with no group, or whose group no longer exists.
+    var ungroupedCount: Int { accounts.filter { !$0.archived && !isKnownGroup($0.groupID) }.count }
+
+    /// Headers only help once some account sits in a group.
+    var showsSectionHeaders: Bool { accountSections.contains { $0.group != nil } }
+
+    /// A search shows every match, so folding is set aside until it is cleared.
+    func isCollapsed(_ section: AccountSection) -> Bool {
+        !isSearching && preferences.collapsedSections.contains(section.id)
+    }
+
+    var allSectionsCollapsed: Bool {
+        let sections = accountSections
+        return !sections.isEmpty && sections.allSatisfy { preferences.collapsedSections.contains($0.id) }
+    }
+
+    private var sectionIDs: Set<String> { Set(groups.map(\.id.uuidString) + [AccountSection.ungroupedID]) }
+
+    func toggleSection(_ id: String) {
+        guard !isSearching else { return }
+        // Pruning against every group keeps the state of groups that are empty right now.
+        var collapsed = preferences.collapsedSections.intersection(sectionIDs)
+        if collapsed.remove(id) == nil { collapsed.insert(id) }
+        preferences.collapsedSections = collapsed
+    }
+
+    func setAllSectionsCollapsed(_ collapsed: Bool) {
+        guard !isSearching else { return }
+        preferences.collapsedSections = collapsed ? sectionIDs : []
     }
 
     var selected: Account? { deletedFilter ? nil : accounts.first { $0.id == selectedID } }
+
+    /// What the sidebar lists: one group (nil = all), starred accounts, archived accounts, or deleted ones.
+    enum ListFilter: Equatable { case group(UUID?), favorites, ungrouped, archived, deleted }
+
+    var listFilter: ListFilter {
+        deletedFilter ? .deleted : (archivedFilter ? .archived : (favoritesFilter ? .favorites : (ungroupedFilter ? .ungrouped : .group(filterGroupID))))
+    }
+
+    /// Switches the sidebar list. The selected account stays selected when the new list still shows it.
+    func showList(_ filter: ListFilter) {
+        flushAllHistory()
+        deletedFilter = filter == .deleted
+        archivedFilter = filter == .archived
+        favoritesFilter = filter == .favorites
+        ungroupedFilter = filter == .ungrouped
+        if case .group(let id) = filter { filterGroupID = id } else { filterGroupID = nil }
+        keepSelectionListed()
+    }
+
+    func keepSelectionListed() {
+        let listed = deletedFilter ? filteredDeletedEntries.map(\.accountID) : filteredAccounts.map(\.id)
+        if let id = selectedID, listed.contains(id) { return }
+        selectedID = listed.first
+    }
+
+    /// Live (not archived) accounts in a group; nil counts every live account.
+    func accountCount(inGroup id: UUID?) -> Int {
+        accounts.filter { !$0.archived && (id == nil || $0.groupID == id) }.count
+    }
+
+    var archivedCount: Int { accounts.filter(\.archived).count }
+
+    /// Live (not archived) starred accounts.
+    var favoritesCount: Int { accounts.filter { !$0.archived && $0.isFavorite }.count }
+
+    /// Stars or unstars an account. Not an edit: no history entry and no "last edited" change.
+    func toggleFavorite(_ id: UUID) {
+        guard unlocked, var doc = document, let i = doc.accounts.firstIndex(where: { $0.id == id }) else { return }
+        doc.accounts[i].favorite = doc.accounts[i].isFavorite ? nil : true
+        guard persist(doc) else { return }
+        if favoritesFilter { keepSelectionListed() }
+    }
+
+    /// Opens the existing Confirmations window for one account. Opening it is the only
+    /// thing that checks Steam, and only for this account (see ConfirmationsView).
+    func openConfirmations(_ id: UUID, using openWindow: OpenWindowAction) {
+        selectedID = id
+        openWindow(id: "confirmations", value: id)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     func loginConflict(_ login: String, excluding id: UUID? = nil) -> Account? {
         let login = login.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -549,7 +691,7 @@ final class VaultModel: ObservableObject {
 
     func copy(_ account: Account) {
         selectedID = account.id
-        guard let code = code(for: account) else { return }
+        guard !isArchived(account.id), let code = code(for: account) else { return }
         copyText(code)
         copiedID = account.id
         Task { @MainActor in
@@ -576,13 +718,15 @@ final class VaultModel: ObservableObject {
         a.steamRegistration = previous.steamRegistration
         a.steamGuardSetup = previous.steamGuardSetup
         a.cargoGrant = previous.cargoGrant
+        a.guardAddedAt = previous.guardAddedAt
+        a.favorite = previous.favorite   // stars change only through toggleFavorite
         guard a != doc.accounts[i] else { return }
         if let conflict = loginConflict(account.login, excluding: account.id) {
             errorMessage = "An account with login \(account.login) already exists (\(conflict.displayName))"
             return
         }
         a.updatedAt = Date()
-        if a.login != doc.accounts[i].login || a.steamID != doc.accounts[i].steamID || a.password != doc.accounts[i].password || a.guardSecrets != doc.accounts[i].guardSecrets {
+        if a.login != doc.accounts[i].login || a.steamID != doc.accounts[i].steamID || a.password != doc.accounts[i].password || a.guardSecrets != doc.accounts[i].guardSecrets || (a.archived && !previous.archived) {
             browser.revoke(accountID: a.id)
             backpackUtility.cancel(accountID: a.id, clear: true)
         }
@@ -591,6 +735,36 @@ final class VaultModel: ObservableObject {
             scheduleHistory(before: previous)
             if previous.login != a.login { moveFolderAfterLoginChange(from: previous, to: a) }
         }
+    }
+
+    /// Archived accounts are out of use (unused or banned): Vault keeps them read-only until restored.
+    func isArchived(_ id: UUID) -> Bool { accounts.first(where: { $0.id == id })?.archived == true }
+
+    func setArchived(_ id: UUID, _ archived: Bool) {
+        guard unlocked, var account = accounts.first(where: { $0.id == id }), account.archived != archived else { return }
+        account.archived = archived
+        update(account)
+        guard isArchived(id) == archived else { return }
+        if archived {
+            cargoSelection.remove(id)
+            confirmations[id] = nil
+            confirmationErrors[id] = nil
+            if selectedID == id && !archivedFilter { selectedID = filteredAccounts.first?.id }
+            statusMessage = "Archived \(account.displayName)"
+        } else {
+            archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; filterGroupID = nil; searchText = ""
+            selectedID = id
+            statusMessage = "Restored \(account.displayName)"
+        }
+    }
+
+    /// For authenticators whose link time Vault could not learn, such as typed secrets.
+    func startTradeHold(for id: UUID) {
+        guard var doc = document, let i = doc.accounts.firstIndex(where: { $0.id == id }),
+              doc.accounts[i].hasGuard, !doc.accounts[i].archived else { return }
+        doc.accounts[i].guardAddedAt = Date()
+        doc.accounts[i].updatedAt = Date()
+        persist(doc)
     }
 
     func setSession(_ session: WebSession?, for id: UUID) {
@@ -687,13 +861,89 @@ final class VaultModel: ObservableObject {
         for i in doc.accounts.indices where doc.accounts[i].groupID.map({ !ids.contains($0) }) ?? false {
             doc.accounts[i].groupID = nil
         }
-        if let f = filterGroupID, !ids.contains(f) { filterGroupID = nil }
+        let filterRemoved = filterGroupID.map { !ids.contains($0) } ?? false
+        if filterRemoved { filterGroupID = nil }
         let entries = doc.accounts.compactMap { account -> HistoryEntry? in
             guard let old = before.accounts.first(where: { $0.id == account.id }),
                   !AccountDiff.changedFields(from: old, to: account).isEmpty else { return nil }
             return changeEntry(before: old, after: account)
         }
         persist(doc, recording: entries)
+        if filterRemoved { keepSelectionListed() }
+    }
+
+    func setGroupLogo(_ id: UUID, svg: String?) {
+        guard unlocked else { return }
+        var list = groups
+        guard let i = list.firstIndex(where: { $0.id == id }), list[i].logoSVG != svg else { return }
+        list[i].logoSVG = svg
+        updateGroups(list)
+    }
+
+    // MARK: Sidebar order
+
+    /// Dragging needs the full list: a search, Archived, and Deleted show partial or read-only lists.
+    var canReorder: Bool { unlocked && !archivedFilter && !deletedFilter && !favoritesFilter && !ungroupedFilter && !isSearching }
+
+    enum AccountDropTarget: Equatable {
+        /// Beside another account. The moved account joins that account's group.
+        case account(UUID, after: Bool)
+        /// Onto a section header: the top of that group. Nil is Ungrouped.
+        case section(UUID?)
+    }
+
+    /// A group that no longer exists counts as Ungrouped, matching the sidebar.
+    private func liveGroupID(_ id: UUID?) -> UUID? {
+        id.flatMap { id in groups.contains { $0.id == id } ? id : nil }
+    }
+
+    /// The group an account dropped at this target ends up in. Nil means Ungrouped.
+    func destinationGroup(for target: AccountDropTarget) -> UUID? {
+        switch target {
+        case .account(let id, _): liveGroupID(accounts.first { $0.id == id }?.groupID)
+        case .section(let id): liveGroupID(id)
+        }
+    }
+
+    /// Moves an account in the stored order and switches the list to Custom order.
+    /// Dropping it among another group's accounts moves it into that group, with a history entry.
+    func moveAccount(_ id: UUID, to target: AccountDropTarget) {
+        if case .account(let other, _) = target, other == id { return }
+        guard canReorder, flushHistory(for: id), var doc = document else { return }
+        // The order on screen becomes the stored order, so leaving Name or date order moves nothing else.
+        if preferences.accountSort != .custom { doc.accounts = preferences.accountSort.sorted(doc.accounts) }
+        guard let from = doc.accounts.firstIndex(where: { $0.id == id }) else { return }
+        let before = doc.accounts.remove(at: from)
+        let group = destinationGroup(for: target)
+        var moved = before
+        if liveGroupID(before.groupID) != group { moved.groupID = group; moved.updatedAt = Date() }
+        let index: Int
+        switch target {
+        case .account(let other, let after):
+            guard let i = doc.accounts.firstIndex(where: { $0.id == other }) else { return }
+            index = after ? i + 1 : i
+        case .section:
+            index = doc.accounts.firstIndex { !$0.archived && liveGroupID($0.groupID) == group } ?? doc.accounts.endIndex
+        }
+        doc.accounts.insert(moved, at: index)
+        let entries = moved == before ? [] : [changeEntry(before: before, after: moved)]
+        guard persist(doc, recording: entries) else { return }
+        preferences.accountSort = .custom
+    }
+
+    /// Moves a group before or after another. A nil target is the Ungrouped section, which always stays last.
+    func moveGroup(_ id: UUID, to target: UUID?, after: Bool) {
+        guard canReorder, id != target else { return }
+        var list = groups
+        guard let from = list.firstIndex(where: { $0.id == id }) else { return }
+        let moved = list.remove(at: from)
+        if let target, let i = list.firstIndex(where: { $0.id == target }) {
+            list.insert(moved, at: after ? i + 1 : i)
+        } else {
+            list.append(moved)
+        }
+        guard list != groups else { return }
+        updateGroups(list)
     }
 
     // MARK: Export
@@ -915,11 +1165,17 @@ final class VaultModel: ObservableObject {
     /// animate the frame instead of letting SwiftUI snap it.
     weak var mainWindow: NSWindow?
     private var detailsAnimating = false
+    /// Set only while the window animates between compact and expanded: the content
+    /// keeps this width so it does not stretch with the moving frame.
+    @Published private(set) var resizeLockWidth: CGFloat?
 
     /// Window width for the current pane state. macOS windows have no side
     /// borders, so the frame width equals the SwiftUI content width.
-    private var targetWindowWidth: CGFloat {
-        showDetails ? Metrics.listWidth + Metrics.detailsWidth + 1 : Metrics.listWidth
+    private var targetWindowWidth: CGFloat { Self.windowWidth(expanded: showDetails) }
+
+    /// Expanded: sidebar + list + details with two 1 pt dividers. Compact: the list alone.
+    static func windowWidth(expanded: Bool) -> CGFloat {
+        expanded ? Metrics.sidebarWidth + Metrics.listWidth + Metrics.detailsWidth + 2 : Metrics.listWidth
     }
 
     /// Called whenever the main window is (re)created or re-laid out. Pins the
@@ -931,32 +1187,51 @@ final class VaultModel: ObservableObject {
         // when a new window instance shows up.
         guard window !== mainWindow else { return }
         mainWindow = window
-        if window.styleMask.contains(.resizable) { window.styleMask.remove(.resizable) }
+        MainWindowRequest.window = window
+        if !window.styleMask.contains(.resizable) { window.styleMask.insert(.resizable) }
         guard !detailsAnimating else { return }
+        // Expanded mode may be any width from its minimum up; compact is always the list width.
         var frame = window.frame
-        if abs(frame.width - targetWindowWidth) > 0.5 {
+        let tooNarrow = frame.width < targetWindowWidth - 0.5
+        let wrongCompact = !showDetails && abs(frame.width - targetWindowWidth) > 0.5
+        if tooNarrow || wrongCompact {
             frame.size.width = targetWindowWidth
             window.setFrame(frame, display: true)
         }
+    }
+
+    /// Width the user last gave the expanded window, restored when leaving compact view.
+    private static let expandedWidthKey = "VaultExpandedWindowWidth"
+    private var lastExpandedWidth: CGFloat {
+        get {
+            let saved = CGFloat(UserDefaults.standard.double(forKey: Self.expandedWidthKey))
+            return max(saved, Self.windowWidth(expanded: true))
+        }
+        set { UserDefaults.standard.set(Double(newValue), forKey: Self.expandedWidthKey) }
     }
 
     func toggleDetails() {
         guard let window = mainWindow, !detailsAnimating else { showDetails.toggle(); return }
         let expanding = !showDetails
         var frame = window.frame
-        frame.size.width = expanding ? Metrics.listWidth + Metrics.detailsWidth + 1 : Metrics.listWidth
+        if !expanding { lastExpandedWidth = frame.width }
+        frame.size.width = expanding ? lastExpandedWidth : Self.windowWidth(expanded: false)
         if expanding, let vis = window.screen?.visibleFrame, frame.maxX > vis.maxX {
             frame.origin.x = max(vis.minX, vis.maxX - frame.width)
         }
         var noAnimation = Transaction(); noAnimation.disablesAnimations = true
         detailsAnimating = true
+        withTransaction(noAnimation) { resizeLockWidth = window.contentLayoutRect.width }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.22
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             window.animator().setFrame(frame, display: true)
         }, completionHandler: {
             Task { @MainActor in
-                withTransaction(noAnimation) { self.showDetails = expanding }
+                withTransaction(noAnimation) {
+                    self.showDetails = expanding
+                    self.resizeLockWidth = nil
+                }
                 self.detailsAnimating = false
             }
         })
@@ -999,6 +1274,21 @@ final class VaultModel: ObservableObject {
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("local.vault.debug.closeMain"), object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.mainWindow?.close() }
+        }
+        // `object` is "WIDTHxHEIGHT". Resizes the main window, then reports its resize limits in the status line.
+        DistributedNotificationCenter.default().addObserver(forName: .init("local.vault.debug.resize"), object: nil, queue: .main) { [weak self] note in
+            let parts = (note.object as? String)?.split(separator: "x").compactMap { Double($0) } ?? []
+            Task { @MainActor in
+                guard let self, let window = self.mainWindow else { return }
+                if parts.count == 2 {
+                    var frame = window.frame
+                    frame.origin.y += frame.height - parts[1]
+                    frame.size = NSSize(width: parts[0], height: parts[1])
+                    window.setFrame(frame, display: true)
+                }
+                let min = window.contentMinSize, max = window.contentMaxSize
+                self.statusMessage = "\(window.styleMask.contains(.resizable) ? "R" : "F") \(Int(min.width))-\(max.width > 9999 ? "inf" : String(Int(max.width)))"
+            }
         }
     }
 
@@ -1229,6 +1519,7 @@ extension VaultModel {
         guard persist(doc, recording: [restored]) else { return false }
         deletedFilter = false
         archivedFilter = account.archived
+        favoritesFilter = false; ungroupedFilter = false
         filterGroupID = nil
         searchText = ""
         selectedID = account.id

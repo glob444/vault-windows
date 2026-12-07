@@ -9,7 +9,7 @@ extension VaultModel {
         guard Bundle.main.bundleIdentifier == "local.vault.testing" else { return VaultModel() }
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--disposable") || arguments.contains("--test-seed") {
+        if arguments.contains("--disposable") || arguments.contains("--test-seed") || arguments.contains("--demo-sections") {
             return disposableTestVault()
         }
         return persistentTestVault()
@@ -91,6 +91,7 @@ extension VaultModel {
                 document.accounts = [account]
             } catch { seedFailed = true }
         }
+        if arguments.contains("--demo-sections") { document.accounts += demoSectionAccounts(groups: document.groups) }
         var preferences = VaultPreferences()
         preferences.keepInDock = true
         preferences.copyCodeOnClick = false
@@ -105,6 +106,23 @@ extension VaultModel {
         model.statusMessage = seedFailed ? "Test seed could not be loaded. The test vault is empty." : "Disposable passwordless test vault. Your real Vault is not connected."
         model.startTestSession(disposable: true)
         return model
+    }
+    /// Generated placeholder accounts spread over the default groups, for checking the grouped sidebar.
+    private static func demoSectionAccounts(groups: [VaultCore.Group]) -> [Account] {
+        let layout: [(group: Int?, count: Int)] = [(0, 5), (1, 3), (2, 2), (nil, 2)]
+        var accounts: [Account] = []
+        for (group, count) in layout {
+            for _ in 0..<count {
+                let n = accounts.count + 1
+                let secret = Data((0..<20).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
+                accounts.append(Account(displayName: String(format: "Account %02d", n), login: String(format: "demo%02d", n),
+                                        steamID: String(76561198000000100 + n),
+                                        guardSecrets: GuardSecrets(sharedSecret: secret, identitySecret: ""),
+                                        groupID: group.flatMap { $0 < groups.count ? groups[$0].id : nil },
+                                        createdAt: Date().addingTimeInterval(Double(-n) * 86_400)))
+            }
+        }
+        return accounts
     }
     #endif
 }

@@ -21,6 +21,117 @@ final class ProxyTests: XCTestCase {
         XCTAssertEqual(try settings.route(for: b), custom.endpoint)
         XCTAssertThrowsError(try settings.route(for: nil)) { XCTAssertEqual($0 as? ProxyError, .sharedTrafficBlocked) }
     }
+    func testEachAccountGetsItsOwnSavedPortAndAnAccountWithoutOneIsBlocked() throws {
+        let a = UUID(), b = UUID(), c = UUID(), custom = UUID(), direct = UUID()
+        var settings = ProxySettings(); settings.enabled = true; settings.endpoint = endpoint("gateway.example", "823", kind: .http)
+        settings.endpoint.username = "user"; settings.endpoint.password = "secret"
+        var rule = AccountProxyRule(); rule.mode = .custom; rule.endpoint = endpoint("proxy.example", "8080", kind: .http)
+        settings.accounts[custom.uuidString] = rule
+        rule.mode = .direct; settings.accounts[direct.uuidString] = rule
+        // Off: every account shares the proxy's own port, as before.
+        try settings.assignPorts(to: [a, b])
+        XCTAssertNil(settings.accountPorts)
+        XCTAssertEqual(try settings.route(for: a), settings.endpoint)
+
+        settings.accountPorts = AccountPorts()
+        try settings.assignPorts(to: [a, b, custom, direct])
+        try settings.validate()
+        let first = try XCTUnwrap(settings.route(for: a)), second = try XCTUnwrap(settings.route(for: b))
+        XCTAssertEqual([first.port, second.port], ["10000", "10001"])
+        var expected = settings.endpoint; expected.port = "10000"
+        XCTAssertEqual(first, expected, "Only the port differs from the global proxy")
+        XCTAssertEqual(settings.ownPort(for: b), 10001)
+        XCTAssertEqual(try settings.route(for: nil), settings.endpoint, "Traffic of no account keeps the proxy's own port")
+        XCTAssertEqual(try settings.route(for: custom)?.port, "8080")
+        XCTAssertNil(try settings.route(for: direct))
+        XCTAssertNil(settings.ownPort(for: custom))
+        // Never the shared port and never a computed one.
+        XCTAssertThrowsError(try settings.route(for: c)) { XCTAssertEqual($0 as? ProxyError, .portUnassigned) }
+
+        // A later account takes the next free port; nobody else moves.
+        let before = settings.accountPorts?.assigned
+        try settings.assignPorts(to: [c, b, a])
+        XCTAssertEqual(try settings.route(for: c)?.port, "10004")
+        XCTAssertEqual(settings.accountPorts?.assigned.filter { $0.key != c.uuidString }, before)
+        XCTAssertEqual(Set(settings.accountPorts!.assigned.values).count, 5)
+
+        // Saved and loaded as is; a vault saved before this existed still opens.
+        let decoded = try JSONDecoder().decode(ProxySettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded, settings)
+        var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
+        object["accountPorts"] = nil
+        let legacy = try JSONDecoder().decode(ProxySettings.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(legacy.accountPorts)
+        XCTAssertEqual(try legacy.route(for: c), settings.endpoint)
+
+        // With the global proxy off there is no route to give a port to.
+        var off = settings; off.enabled = false
+        XCTAssertNil(try off.route(for: a))
+        XCTAssertNil(off.ownPort(for: a))
+    }
+    func testPortRangeFillsUpRenumbersOnlyWhenEditedAndRejectsBadRanges() throws {
+        let ids = (0..<3).map { _ in UUID() }
+        var settings = ProxySettings(); settings.enabled = true; settings.endpoint = endpoint()
+        settings.accountPorts = AccountPorts(); settings.accountPorts?.first = 4000; settings.accountPorts?.last = 4001
+        XCTAssertThrowsError(try settings.assignPorts(to: ids)) { XCTAssertEqual($0 as? ProxyError, .portsExhausted) }
+        XCTAssertEqual(settings.accountPorts?.assigned, [ids[0].uuidString: 4000, ids[1].uuidString: 4001], "Accounts before the full range keep their ports")
+        XCTAssertThrowsError(try settings.route(for: ids[2])) { XCTAssertEqual($0 as? ProxyError, .portUnassigned) }
+
+        settings.accountPorts?.first = 5000; settings.accountPorts?.last = 5010
+        try settings.assignPorts(to: ids)
+        XCTAssertEqual(settings.accountPorts?.assigned[ids[0].uuidString], 4000, "An ordinary save never moves a port")
+        XCTAssertEqual(settings.accountPorts?.assigned[ids[2].uuidString], 5000)
+        try settings.assignPorts(to: ids, renumber: true)
+        XCTAssertEqual(Set(settings.accountPorts!.assigned.values), [5000, 5001, 5002])
+        XCTAssertEqual(settings.accountPorts?.assigned[ids[2].uuidString], 5000)
+
+        for (first, last) in [(0, 10), (10, 9), (1, 65536), (-5, 5)] {
+            var bad = settings; bad.accountPorts?.first = first; bad.accountPorts?.last = last
+            XCTAssertThrowsError(try bad.validate(), "\(first)–\(last)") { XCTAssertEqual($0 as? ProxyError, .invalidPortRange) }
+        }
+        var shared = settings; shared.accountPorts?.assigned[ids[0].uuidString] = 5000
+        XCTAssertThrowsError(try shared.validate()) { XCTAssertEqual($0 as? ProxyError, .invalidPortRange) }
+    }
+    func testNetworkTakesANewAccountPortWithoutInterruptingARunningRequest() async throws {
+        let fixture = try ProxyFixture(), a = UUID(), b = UUID()
+        var settings = ProxySettings(); settings.enabled = true; settings.endpoint = fixture.endpoint("http")
+        settings.endpoint.port = "1" // Only an account's own port reaches the fixture.
+        settings.accountPorts = AccountPorts()
+        settings.accountPorts?.assigned[a.uuidString] = fixture.ports["http"]!
+        let network = SteamNetwork(certificateAuthority: fixture.certificate); try network.configure(settings)
+        let waiting = network.connection(for: b)
+        do { _ = try await waiting.send(fixture.request()); XCTFail() }
+        catch { XCTAssertEqual(error as? ProxyError, .portUnassigned) }
+        XCTAssertFalse(fixture.events.contains { $0["event"] as? String == "request" })
+
+        let task = Task { try await network.connection(for: a).send(fixture.request("/slow")) }
+        for _ in 0..<100 {
+            if fixture.events.contains(where: { $0["event"] as? String == "request" }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(fixture.events.contains { $0["event"] as? String == "request" })
+        var added = settings; added.accountPorts?.assigned[b.uuidString] = fixture.ports["auth"]!
+        XCTAssertThrowsError(try network.configure(added)) { XCTAssertEqual($0 as? ProxyError, .busy) }
+        // Anything but added ports is refused: a moved port, a removed port, another proxy.
+        var moved = added; moved.accountPorts?.assigned[a.uuidString] = 2
+        XCTAssertFalse(network.adoptNewAccountPorts(moved))
+        var removed = settings; removed.accountPorts?.assigned = [:]
+        XCTAssertFalse(network.adoptNewAccountPorts(removed))
+        var other = added; other.endpoint.host = "localhost"
+        XCTAssertFalse(network.adoptNewAccountPorts(other))
+        var off = added; off.accountPorts = nil
+        XCTAssertFalse(network.adoptNewAccountPorts(off))
+        do { _ = try await waiting.send(fixture.request()); XCTFail() }
+        catch { XCTAssertEqual(error as? ProxyError, .portUnassigned) }
+
+        XCTAssertTrue(network.adoptNewAccountPorts(added))
+        // The connection made before the port existed is still current and now has a route.
+        do { _ = try await waiting.send(fixture.request()); XCTFail("The fixture's auth proxy must refuse a missing password") }
+        catch { guard case .connection? = error as? ProxyError else { return XCTFail("\(error)") } }
+        network.lock()
+        do { _ = try await task.value; XCTFail("Lock must cancel") } catch { }
+        XCTAssertFalse(fixture.events.contains { $0["event"] as? String == "DIRECT_LEAK" })
+    }
     func testValidationNeverConvertsInvalidProxyToDirect() throws {
         for host in ["", "http://proxy.test", "proxy.test/path", "user@proxy.test", "proxy.test\n", "proxy..test", "[::1]extra", "proxy.test?bypass=*"] {
             // Trailing whitespace is deliberately normalized by the editor.

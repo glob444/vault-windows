@@ -53,6 +53,16 @@ public struct SteamRegistrationInput: Decodable, Sendable {
     }
 }
 
+extension Account {
+    /// Login and password that finishing signup or Steam Guard setup will use.
+    /// Captured draft values win; a blank draft value falls back to what was typed
+    /// into the account itself (for example after capture disconnected).
+    public var signupCredentials: (login: String, password: String) {
+        guard let draft = steamRegistration, draft.pending else { return (login, password) }
+        return (draft.login.isEmpty ? login : draft.login, draft.password.isEmpty ? password : draft.password)
+    }
+}
+
 public enum SteamRegistrationPolicy {
     public static let url = URL(string: "https://store.steampowered.com/join/")!
     public static func isSignupPage(_ value: String) -> Bool {

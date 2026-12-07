@@ -15,7 +15,10 @@ extension VaultModel {
 
     func saveProxySettings(_ proposed: ProxySettings) throws {
         guard unlocked, var doc = document, let key else { throw ProxyError.locked }
+        var proposed = proposed
         try proposed.validate()
+        // Before the browser check below, so it compares the routes that will be saved.
+        try proposed.assignPorts(to: doc.accounts.map(\.id), renumber: true)
         // A browser may survive Vault or a lock. Inspect the actual process list,
         // including profiles of deleted accounts, instead of trusting UI state.
         try browser.checkProxyTransition(proposed)
@@ -24,6 +27,7 @@ extension VaultModel {
         try steamNetwork.configure(proposed) { try store.save(doc, key: key) }
         replaceDocument(doc)
         browser.lock(stopProxies: false) // Unchanged browser routes can stay alive; revoke assistance grants.
+        proxyLocations.refresh(proposed) // Find each new proxy's country now, not when Chrome opens.
         timeSynced = false
         statusMessage = "Network settings saved"
     }

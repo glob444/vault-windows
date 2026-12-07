@@ -5,6 +5,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs'), vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../../Resources/TF2Utility/login.cjs'), 'utf8');
 const steamID = '76561198000000000';
+const { deviceIdentity } = require('../../Resources/TF2Utility/identity.cjs');
 const request = { operation: 'login', login: 'testaccount', password: 'synthetic-password', code: 'BCDFG', steamID, relayPort: 23456 };
 function run() {
   const lines = [], timers = [], stdin = new EventEmitter();
@@ -15,7 +16,7 @@ function run() {
     logOff() { this.loggedOff = true; }
   }
   const process = Object.assign(new EventEmitter(), { stdin, stdout: { write: line => lines.push(JSON.parse(line)) }, exit: () => {} });
-  vm.runInNewContext(source, { require: name => name === 'steam-user' ? Steam : require(name), process, Buffer,
+  vm.runInNewContext(source, { require: name => name === 'steam-user' ? Steam : name === './identity.cjs' ? require('../../Resources/TF2Utility/identity.cjs') : require(name), process, Buffer,
     setTimeout: (fn, delay) => { const timer = {fn, delay}; timers.push(timer); return timer; }, clearTimeout: () => {} });
   return { lines, timers, process, get user() { return user; }, send: value => stdin.emit('data', Buffer.from(JSON.stringify(value)+'\n')) };
 }
@@ -25,9 +26,10 @@ test('login waits for token and verified account in either event order, with no 
     assert.equal(ctx.user.options.dataDirectory, null);
     for (const flag of ['autoRelogin', 'enablePicsCache', 'renewRefreshTokens']) assert.equal(ctx.user.options[flag], false);
     assert.equal(ctx.user.options.socksProxy, 'socks5h://127.0.0.1:23456');
+    assert.equal(ctx.user.options.webCompatibilityMode, true, 'only port-443 Steam servers, which proxy plans let through');
   assert.equal(new (require('../../Resources/TF2Utility/node_modules/socks-proxy-agent').SocksProxyAgent)(ctx.user.options.socksProxy).shouldLookup, false);
     assert.equal(ctx.user.logons[0].rememberPassword, false);
-    assert.equal(ctx.user.logons[0].logonID, 0x5641554c);
+    assert.deepEqual({...ctx.user.logons[0], accountName: 0, password: 0, twoFactorCode: 0, rememberPassword: 0}, {accountName: 0, password: 0, twoFactorCode: 0, rememberPassword: 0, ...deviceIdentity(steamID)});
     assert.equal(ctx.user.logons[0].twoFactorCode, request.code);
     ctx.user.emit(first, 'synthetic.token.signature');
     assert.equal(ctx.lines.length, 0);

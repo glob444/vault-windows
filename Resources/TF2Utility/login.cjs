@@ -1,6 +1,7 @@
 'use strict';
 // One client login, private pipes, no cache or saved session.
 const SteamUser = require('steam-user');
+const { deviceIdentity } = require('./identity.cjs');
 let user, expectedID, refreshToken, loggedOn = false, started = false, finished = false;
 let pending = Buffer.alloc(0), inputBytes = 0;
 const deadline = setTimeout(() => fail('TIMEOUT'), 90000);
@@ -46,7 +47,8 @@ process.stdin.on('data', chunk => {
         typeof value.password !== 'string' || !value.password.length || value.password.length > 4096 ||
         typeof value.code !== 'string' || !/^[23456789BCDFGHJKMNPQRTVWXY]{5}$/.test(value.code)) return fail('INVALID_REQUEST');
     started = true; expectedID = value.steamID;
-    user = new SteamUser({dataDirectory:null, autoRelogin:false, enablePicsCache:false, renewRefreshTokens:false,
+    // Port 443 only: most proxy plans pass no other Steam port.
+    user = new SteamUser({dataDirectory:null, autoRelogin:false, enablePicsCache:false, renewRefreshTokens:false, webCompatibilityMode:true,
       socksProxy:`socks5h://127.0.0.1:${value.relayPort}`});
     user.on('error', error => {
       const codes = {5:'BAD_PASSWORD',6:'SIGNED_IN_ELSEWHERE',63:'EMAIL_GUARD',84:'RATE_LIMITED',85:'GUARD_REJECTED'};
@@ -64,7 +66,7 @@ process.stdin.on('data', chunk => {
       if (user.steamID?.getSteamID64() !== expectedID) return fail('ACCOUNT_MISMATCH');
       loggedOn = true; ready();
     });
-    user.logOn({accountName:value.login, password:value.password, twoFactorCode:value.code, rememberPassword:false, logonID:0x5641554c});
+    user.logOn({accountName:value.login, password:value.password, twoFactorCode:value.code, rememberPassword:false, ...deviceIdentity(value.steamID)});
   } catch { fail(started ? 'CONNECTION_FAILED' : 'INVALID_REQUEST'); }
   finally { if (value && typeof value === 'object') { value.password = ''; value.code = ''; } }
 });

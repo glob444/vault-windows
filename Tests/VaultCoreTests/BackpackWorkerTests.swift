@@ -30,4 +30,30 @@ final class BackpackWorkerTests: XCTestCase {
         await fulfillment(of: [received, stopped], timeout: 5)
         worker.cancel()
     }
+
+    func testUsableExpandersStopAtTheSlotLimit() {
+        func snapshot(slots: Int, owned: Int) -> BackpackSnapshot {
+            BackpackSnapshot(steamID: "76561198000000000", slots: slots, occupied: 0, premium: true,
+                             expanders: (0..<owned).map { String(100 + $0) }, beforeSlots: nil)
+        }
+        XCTAssertEqual(snapshot(slots: 300, owned: 5).usableExpanders, 5)
+        XCTAssertEqual(snapshot(slots: 3800, owned: 5).usableExpanders, 2)
+        XCTAssertEqual(snapshot(slots: 3950, owned: 5).usableExpanders, 1)
+        XCTAssertEqual(snapshot(slots: 4000, owned: 5).usableExpanders, 0)
+        XCTAssertFalse(snapshot(slots: 4000, owned: 5).canExpand)
+        XCTAssertFalse(snapshot(slots: 300, owned: 0).canExpand)
+        XCTAssertEqual(snapshot(slots: 50, owned: 60).usableExpanders, 40)
+        XCTAssertEqual(snapshot(slots: 300, owned: 5).slots(afterUsing: 3), 600)
+        XCTAssertEqual(snapshot(slots: 3950, owned: 5).slots(afterUsing: 1), 4000)
+    }
+
+    @MainActor
+    func testBatchTimeoutFitsTheHelperLimitAndProgressDecodes() throws {
+        XCTAssertEqual(BackpackWorker.timeout(using: 1), 130)
+        XCTAssertLessThanOrEqual(BackpackWorker.timeout(using: 40), NodeHelperProcess.maxTimeout)
+        let used = try JSONDecoder().decode(BackpackWorkerEvent.self, from: Data(#"{"event":"progress","phase":"used","used":2,"slots":500}"#.utf8))
+        XCTAssertEqual(used.used, 2); XCTAssertEqual(used.slots, 500)
+        let using = try JSONDecoder().decode(BackpackWorkerEvent.self, from: Data(#"{"event":"progress","phase":"using","index":1,"total":3}"#.utf8))
+        XCTAssertEqual(using.index, 1); XCTAssertEqual(using.total, 3)
+    }
 }

@@ -8,7 +8,6 @@ struct AccountHistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("History").font(.ui(21, .bold))
                 Text("Restore an earlier version of \(account.displayName). Passwords and Steam Guard secrets stay hidden here.")
                     .font(.ui(12)).foregroundStyle(.secondary)
                 let entries = model.history(for: account.id)
@@ -59,8 +58,9 @@ struct DeletedAccountRow: View {
                     .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DeletedAccountActions(entry: entry)
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(model.selectedID == account.id ? Color.accentColor.opacity(0.10) : Color.clear)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RowHighlight(fill: model.selectedID == account.id ? Color.accentColor.opacity(0.18) : .clear))
+            .padding(.horizontal, 6).padding(.vertical, 2)
             .contentShape(Rectangle())
             .onTapGesture { model.selectedID = account.id }
         }

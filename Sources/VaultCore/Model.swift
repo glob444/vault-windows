@@ -49,9 +49,12 @@ public struct Group: Codable, Equatable, Identifiable, Sendable {
     public var colorHex: String
     /// Accounts in a granting group may be read by the engine through the door API.
     public var grantsEngineAccess: Bool
+    /// SVG markup shown in place of the color dot in the sidebar. Nil shows the dot. See GroupLogo.
+    public var logoSVG: String?
 
-    public init(id: UUID = UUID(), name: String, colorHex: String, grantsEngineAccess: Bool = false) {
+    public init(id: UUID = UUID(), name: String, colorHex: String, grantsEngineAccess: Bool = false, logoSVG: String? = nil) {
         self.id = id; self.name = name; self.colorHex = colorHex; self.grantsEngineAccess = grantsEngineAccess
+        self.logoSVG = logoSVG
     }
 
     public static let defaults: [Group] = [
@@ -134,6 +137,11 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
     public var steamGuardSetup: SteamGuardSetupRecord?
     /// Grant metadata only. Cargo refresh tokens remain in the sealed handoff file.
     public var cargoGrant: CargoGrant?
+    /// When Vault itself activated this account's authenticator. Imported maFiles
+    /// carry their own link time instead; see `TradeHold`.
+    public var guardAddedAt: Date?
+    /// Starred in the sidebar's Favorites list. Optional so vaults saved before it still decode.
+    public var favorite: Bool?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -155,6 +163,8 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
 
     public var hasGuard: Bool { guardSecrets?.sharedSecretData != nil }
 
+    public var isFavorite: Bool { favorite == true }
+
     /// Two-letter avatar text: "Harbor 01" -> "H1", "Main" -> "MA", "quietmain" -> "QU".
     public var initials: String {
         let parts = displayName.split(separator: " ")
@@ -167,16 +177,32 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Fixed application destinations; never accept arbitrary handoff paths from documents.
+public enum CargoDestination: String, Codable, CaseIterable, Sendable {
+    case cargo, cargoTest
+    public var displayName: String { self == .cargo ? "Cargo" : "Cargo Test" }
+}
+
 /// Standing grant metadata; revocation preserves the account and its history.
 public struct CargoGrant: Codable, Equatable, Sendable {
     public var grantID: UUID
     public var grantedAt: Date
     public var tokenExpiresAt: Date
     public var revokedAt: Date?
+    public var destination: CargoDestination
 
-    public init(grantID: UUID, grantedAt: Date, tokenExpiresAt: Date, revokedAt: Date? = nil) {
+    public init(grantID: UUID, grantedAt: Date, tokenExpiresAt: Date, revokedAt: Date? = nil, destination: CargoDestination = .cargo) {
         self.grantID = grantID; self.grantedAt = grantedAt
-        self.tokenExpiresAt = tokenExpiresAt; self.revokedAt = revokedAt
+        self.tokenExpiresAt = tokenExpiresAt; self.revokedAt = revokedAt; self.destination = destination
+    }
+    private enum CodingKeys: String, CodingKey { case grantID, grantedAt, tokenExpiresAt, revokedAt, destination }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        grantID = try values.decode(UUID.self, forKey: .grantID)
+        grantedAt = try values.decode(Date.self, forKey: .grantedAt)
+        tokenExpiresAt = try values.decode(Date.self, forKey: .tokenExpiresAt)
+        revokedAt = try values.decodeIfPresent(Date.self, forKey: .revokedAt)
+        destination = try values.decodeIfPresent(CargoDestination.self, forKey: .destination) ?? .cargo
     }
 }
 
@@ -186,10 +212,19 @@ public struct CargoPairing: Codable, Equatable, Sendable, CustomStringConvertibl
     public var signingPrivateKey: Data
     public var cargoPublicKey: Data?
     public var cargoFingerprint: String?
+    public var destination: CargoDestination
 
-    public init(signingPrivateKey: Data, cargoPublicKey: Data? = nil, cargoFingerprint: String? = nil) {
+    public init(signingPrivateKey: Data, cargoPublicKey: Data? = nil, cargoFingerprint: String? = nil, destination: CargoDestination = .cargo) {
         self.signingPrivateKey = signingPrivateKey
-        self.cargoPublicKey = cargoPublicKey; self.cargoFingerprint = cargoFingerprint
+        self.cargoPublicKey = cargoPublicKey; self.cargoFingerprint = cargoFingerprint; self.destination = destination
+    }
+    private enum CodingKeys: String, CodingKey { case signingPrivateKey, cargoPublicKey, cargoFingerprint, destination }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        signingPrivateKey = try values.decode(Data.self, forKey: .signingPrivateKey)
+        cargoPublicKey = try values.decodeIfPresent(Data.self, forKey: .cargoPublicKey)
+        cargoFingerprint = try values.decodeIfPresent(String.self, forKey: .cargoFingerprint)
+        destination = try values.decodeIfPresent(CargoDestination.self, forKey: .destination) ?? .cargo
     }
 
     public var description: String { "<CargoPairing: redacted>" }

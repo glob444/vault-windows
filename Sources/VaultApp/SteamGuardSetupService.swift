@@ -179,7 +179,7 @@ final class SteamGuardSetupService: ObservableObject {
         if let pending = pendingResponse, pending.id == id {
             guard pending.login == login, pending.steamID == account.steamID else { throw SteamWebError.badResponse }
             if pending.finalized {
-                try save(id, run: run, recording: true) { $0.guardSecrets = pending.record.secrets; $0.steamGuardSetup = nil }
+                try save(id, run: run, recording: true) { $0.guardSecrets = pending.record.secrets; $0.guardAddedAt = Date(); $0.steamGuardSetup = nil }
                 pendingResponse = nil
                 recoveryCode = pending.record.secrets?.revocationCode ?? ""
                 step = .done; message = "Steam Guard is active and saved in Vault."
@@ -231,7 +231,7 @@ final class SteamGuardSetupService: ObservableObject {
             secrets.maFileJSON = String(decoding: try JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]), as: UTF8.self)
             record.secrets = secrets
             pendingResponse = PendingResponse(id: id, login: login, steamID: session.steamID, record: record, finalized: true)
-            try save(id, run: run, recording: true) { $0.guardSecrets = secrets; $0.steamGuardSetup = nil }
+            try save(id, run: run, recording: true) { $0.guardSecrets = secrets; $0.guardAddedAt = Date(); $0.steamGuardSetup = nil }
             pendingResponse = nil
             recoveryCode = secrets.revocationCode ?? ""
             step = .done; message = "Steam accepted the saved authenticator. Steam Guard is active and ready in Vault."
@@ -277,7 +277,7 @@ final class SteamGuardSetupService: ObservableObject {
                 _ = try checked(id, run: run)
                 var completed = record; completed.secrets = secrets
                 pendingResponse = PendingResponse(id: id, login: login, steamID: session.steamID, record: completed, finalized: true)
-                try save(id, run: run, recording: true) { $0.guardSecrets = secrets; $0.steamGuardSetup = nil }
+                try save(id, run: run, recording: true) { $0.guardSecrets = secrets; $0.guardAddedAt = Date(); $0.steamGuardSetup = nil }
                 pendingResponse = nil
                 step = .done
                 message = "Steam Guard is active. Vault now generates codes for \(login); its SDA-compatible maFile is ready to export."
