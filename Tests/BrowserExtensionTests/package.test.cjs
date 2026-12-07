@@ -39,3 +39,19 @@ test('packaged extension versions follow content changes and preserve the extens
     assert.notEqual(workerChanged.background.service_worker, contentChanged.background.service_worker);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
+test('the brand extension packages with its own file list and no access to Vault', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-package-test-'));
+  try {
+    const source = path.join(root, 'Resources/BrowserBrand');
+    const result = spawnSync('python3', [path.join(root, 'scripts/package-login-assist.py'), source, directory, 'brand.js'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
+    assert.deepEqual(fs.readdirSync(directory).sort(), [manifest.background.service_worker, 'brand.js', 'manifest.json'].sort());
+    assert.match(manifest.background.service_worker, /^background-[a-f0-9]{20}\.js$/);
+    assert.deepEqual(manifest.permissions, ['declarativeNetRequest', 'debugger']);
+    assert.equal(manifest.externally_connectable, undefined);
+    // Vault's start page reads the browser's own answer, so the page fallback stays out of it.
+    assert.deepEqual(manifest.content_scripts[0].exclude_matches, ['http://127.0.0.1/browser/capture*']);
+    assert.equal(manifest.content_scripts[0].world, 'MAIN');
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});

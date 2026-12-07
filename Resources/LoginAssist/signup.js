@@ -41,7 +41,7 @@
         }
       }
       const steamID = globalThis.VaultIdentity?.detectSignedInSteamId(document);
-      const name = document.getElementById('account_pulldown')?.textContent.trim();
+      const name = steamID && globalThis.VaultIdentity?.detectSignedInAccountName?.(document);
       if (steamID && name) {
         const result = await chrome.runtime.sendMessage({ type: 'VAULT_SIGNUP_COMPLETE', observedSteamID: steamID, observedAccountName: name });
         if (result?.complete) stop();

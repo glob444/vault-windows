@@ -12,7 +12,15 @@
   const inputs = () => [...document.querySelectorAll('input')].filter(visible);
   const observedID = () => globalThis.VaultIdentity?.detectSignedInSteamId(document) || '';
   function challengeName() {
-    const names = [...(document.body?.innerText || '').matchAll(/\bAccount:\s*([A-Za-z0-9_]{1,64})\b/gi)].map(match => match[1]);
+    let names = [...(document.body?.innerText || '').matchAll(/\bAccount:\s*([A-Za-z0-9_]{1,64})\b/gi)].map(match => match[1]);
+    // Steam localizes the label ("Konto:", "Compte :") when the browser's
+    // language follows the proxy country. Only the Guard screen, which has no
+    // password field, may use a label in another language.
+    if (!names.length && !loginFields()) {
+      names = [...(document.body?.querySelectorAll('h1, h2, h3, h4, div, span, p') || [])]
+        .map(element => /^\s*[\p{L}\p{M}][\p{L}\p{M} ]{0,23}\s?[:\uFF1A]\s*([A-Za-z0-9_]{1,64})\s*$/u.exec(element.innerText || '')?.[1])
+        .filter(Boolean);
+    }
     return new Set(names.map(name => name.toLowerCase())).size === 1 ? names[0] : '';
   }
   function loginFields() {

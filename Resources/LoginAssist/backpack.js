@@ -1,6 +1,7 @@
 'use strict';
 // Read only existing credentials on the signed-in account's API Access page.
-// No registration, regeneration, page requests, cookies, storage, or DOM writes.
+// No registration, regeneration, page requests, cookies, or DOM writes. The only storage read is
+// the site's sign-in record, used for its SteamID suffix; nothing else from it is kept or sent.
 (() => {
   const labels = { backpackAPIKey: 'API Key', backpackAccessToken: 'Access Token' };
   const steamIDPattern = /^7656119\d{10}$/;
@@ -10,6 +11,12 @@
   }
   function identity() {
     const candidates = new Set();
+    // The header shows a persona name for most accounts, so the session ("Bearer <token>_<SteamID64>")
+    // is the account whose credentials the page loaded. Any header or menu ID must agree with it.
+    try {
+      const match = /^Bearer\s+[A-Za-z0-9]+_(7656119\d{10})$/.exec(localStorage.getItem('auth._token.local') || '');
+      if (match) candidates.add(match[1]);
+    } catch { }
     // Only signed-in header controls, never profile links in adverts or content.
     for (const info of document.querySelectorAll('.primary-nav .nav-user__wrapper__info')) {
       const match = /^\s*\((7656119\d{10})\)(?:\s|$)/.exec(info.textContent || '');

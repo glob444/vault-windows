@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Vault Browser Brand",
+  "version": "1.0.0",
+  "description": "Makes this account browser report the Google Chrome brand, as regular Chrome does, instead of only Chromium.",
+  "permissions": [
+    "declarativeNetRequest",
+    "debugger"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "exclude_matches": [
+        "http://127.0.0.1/browser/capture*"
+      ],
+      "js": [
+        "brand.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    }
+  ]
+}

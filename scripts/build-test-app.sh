@@ -27,6 +27,7 @@ PY
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 python3 scripts/package-login-assist.py Resources/LoginAssist "$APP/Contents/Resources/LoginAssist"
+python3 scripts/package-login-assist.py Resources/BrowserBrand "$APP/Contents/Resources/BrowserBrand" brand.js
 cp -R Resources/TF2Utility "$APP/Contents/Resources/TF2Utility"
 mkdir -p "$APP/Contents/Resources/TF2Runtime"
 cp .build/tf2-runtime/node .build/tf2-runtime/NODE-LICENSE "$APP/Contents/Resources/TF2Runtime/"

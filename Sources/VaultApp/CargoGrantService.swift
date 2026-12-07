@@ -41,8 +41,14 @@ struct CargoWebsiteLoginFailure: Error {
 final class CargoGrantService: ObservableObject {
     typealias Login = (Account, ProxyEndpoint?, SteamConnection) async throws -> CargoGrantTokens
     private weak var model: VaultModel?
-    let handoff: CargoHandoff
-    private let readRecipient: () throws -> Data
+    private let handoffs: (CargoDestination) -> CargoHandoff
+    var handoff: CargoHandoff { handoffs(model?.document?.cargoPairing?.destination ?? .cargo) }
+    var selectedHandoff: CargoHandoff { handoffs(selectedDestination) }
+    let allowsTestDestination: Bool
+    @Published private(set) var selectedDestination: CargoDestination = .cargo
+    @Published private(set) var candidateDestination: CargoDestination?
+    var pinnedDestination: CargoDestination { model?.document?.cargoPairing?.destination ?? .cargo }
+    private let readRecipient: (CargoDestination) throws -> Data
     private let login: Login
     private var jobs: [UUID: Task<Void, Never>] = [:]
     private var generations: [UUID: UUID] = [:]
@@ -56,28 +62,40 @@ final class CargoGrantService: ObservableObject {
     var isUnlocked: Bool { model?.unlocked == true }
 
     convenience init(model: VaultModel) {
-        self.init(model: model, handoff: CargoHandoff(), readRecipient: { try Data(contentsOf: CargoHandoff.cargoPublicURL) }, login: Self.liveLogin)
+        self.init(model: model, allowsTestDestination: Bundle.main.bundleIdentifier == "local.vault.testing",
+            handoffs: { CargoHandoff(destination: $0) },
+            readRecipient: { try Data(contentsOf: CargoHandoff.cargoPublicURL(for: $0)) }, login: Self.liveLogin)
     }
-    init(model: VaultModel, handoff: CargoHandoff, readRecipient: @escaping () throws -> Data, login: @escaping Login) {
-        self.model = model; self.handoff = handoff; self.readRecipient = readRecipient; self.login = login
+    convenience init(model: VaultModel, handoff: CargoHandoff, readRecipient: @escaping () throws -> Data, login: @escaping Login) {
+        self.init(model: model, allowsTestDestination: false, handoffs: { _ in handoff }, readRecipient: { _ in try readRecipient() }, login: login)
+    }
+    init(model: VaultModel, allowsTestDestination: Bool, handoffs: @escaping (CargoDestination) -> CargoHandoff,
+         readRecipient: @escaping (CargoDestination) throws -> Data, login: @escaping Login) {
+        self.model = model; self.allowsTestDestination = allowsTestDestination
+        self.handoffs = handoffs; self.readRecipient = readRecipient; self.login = login
         reconcile()
+    }
+    func selectDestination(_ destination: CargoDestination) {
+        guard isUnlocked, !hasActiveJobs, destination == .cargo || allowsTestDestination else { return }
+        cancelPin(); selectedDestination = destination; message = nil
     }
     func reconcile() {
         guard let model, model.unlocked else { return }
         if let pairing = model.document?.cargoPairing {
             signerFingerprint = (try? CargoHandoff.signingPublicKey(pairing))?.fingerprint
             pinnedFingerprint = pairing.cargoFingerprint
+            if candidate == nil { selectedDestination = pairing.destination }
         }
         for account in model.accounts {
             guard let grant = account.cargoGrant, grant.revokedAt == nil, let steamID = account.steamID else { continue }
-            if !handoff.exists(steamID: steamID) { messages[account.id] = "Grant file missing; grant again." }
+            if !handoffs(grant.destination).exists(steamID: steamID) { messages[account.id] = "Grant file missing; grant again." }
         }
     }
     func createSigningKey() {
         guard let model, model.unlocked, !hasActiveJobs else { return }
         message = nil
         do {
-            let pairing = model.document?.cargoPairing ?? CargoPairing(signingPrivateKey: Curve25519.Signing.PrivateKey().rawRepresentation)
+            let pairing = model.document?.cargoPairing ?? CargoPairing(signingPrivateKey: Curve25519.Signing.PrivateKey().rawRepresentation, destination: selectedDestination)
             guard model.saveCargoPairing(pairing) else { throw CargoHandoffError.writeFailed }
             try handoff.publishSigner(pairing)
             reconcile()
@@ -85,30 +103,47 @@ final class CargoGrantService: ObservableObject {
     }
     func preparePin() {
         guard isUnlocked, !hasActiveJobs, model?.document?.cargoPairing != nil else { message = CargoHandoffError.pairingRequired.localizedDescription; return }
-        candidate = nil; message = nil
-        do { candidate = try CargoPublicKey(data: readRecipient(), expectedRole: .recipient) }
-        catch { message = "Couldn’t read Cargo’s public key. Create its pairing key in Cargo Access first." }
+        cancelPin(); message = nil
+        guard selectedDestination == .cargo || allowsTestDestination else { return }
+        do {
+            candidate = try CargoPublicKey(data: readRecipient(selectedDestination), expectedRole: .recipient)
+            candidateDestination = selectedDestination
+        } catch { message = "Couldn’t read \(selectedDestination.displayName)’s public key. Create its pairing key in Access first." }
     }
-    func cancelPin() { candidate = nil }
+    func cancelPin() { candidate = nil; candidateDestination = nil }
     func confirmPin() {
-        guard let model, model.unlocked, !hasActiveJobs, let candidate, var pairing = model.document?.cargoPairing else { return }
+        guard let model, model.unlocked, !hasActiveJobs, let candidate, let destination = candidateDestination,
+              destination == selectedDestination, destination == .cargo || allowsTestDestination,
+              var pairing = model.document?.cargoPairing else { return }
         pairing.cargoPublicKey = candidate.publicKey; pairing.cargoFingerprint = candidate.fingerprint
-        if model.saveCargoPairing(pairing) { self.candidate = nil; reconcile() }
-        else { message = CargoHandoffError.writeFailed.localizedDescription }
+        pairing.destination = destination
+        do {
+            // Only public signer bytes are published; grants keep their recorded
+            // destinations until explicit re-grant/revoke removes their files.
+            try handoffs(destination).publishSigner(pairing)
+            guard model.saveCargoPairing(pairing) else { throw CargoHandoffError.writeFailed }
+            cancelPin(); reconcile()
+        } catch { message = Self.safeMessage(error) }
     }
     func grant(_ ids: [UUID]) { for id in Set(ids) { grant(id) } }
     func grant(_ id: UUID) {
-        guard let model, model.unlocked, jobs[id] == nil, let account = model.accounts.first(where: { $0.id == id }) else { return }
+        guard let model, model.unlocked, jobs[id] == nil, let account = model.accounts.first(where: { $0.id == id }), !account.archived else { return }
         do {
-            guard let pairing = model.document?.cargoPairing, pairing.cargoPublicKey != nil, pairing.cargoFingerprint != nil else { throw CargoHandoffError.pairingRequired }
+            guard let pairing = model.document?.cargoPairing, pairing.cargoPublicKey != nil, pairing.cargoFingerprint != nil,
+                  pairing.destination == .cargo || allowsTestDestination else { throw CargoHandoffError.pairingRequired }
+            let destinationHandoff = handoffs(pairing.destination)
             guard !account.login.isEmpty, !account.password.isEmpty, let steamID = account.steamID,
                   account.guardSecrets?.sharedSecretData?.count == 20, account.guardSecrets?.identitySecretData?.count == 20,
                   account.guardSecrets?.deviceID?.isEmpty == false else { throw CargoHandoffError.invalidAccount }
             try model.requireExternalConnection(for: id)
             let route = try model.proxySettings.route(for: id)
             // New client logins invalidate old client tokens. Revoke durably before either login.
-            try handoff.revoke(steamID: steamID)
-            if account.cargoGrant != nil { guard recordRevocation(id) else { throw CargoHandoffError.writeFailed } }
+            if let prior = account.cargoGrant {
+                try handoffs(prior.destination).revoke(steamID: steamID)
+                guard recordRevocation(id) else { throw CargoHandoffError.writeFailed }
+            }
+            // Also remove a stale file at the new target before replacement login.
+            try destinationHandoff.revoke(steamID: steamID)
             let connection = model.steamNetwork.connection(for: id), generation = UUID()
             generations[id] = generation; busy.insert(id); messages[id] = "Signing in for Cargo…"
             jobs[id] = Task { [weak self] in
@@ -124,12 +159,12 @@ final class CargoGrantService: ObservableObject {
                           let current = model.accounts.first(where: { $0.id == id }), Self.sameCredentials(account, current),
                           model.document?.cargoPairing == pairing, try model.proxySettings.route(for: id) == route else { throw CargoHandoffError.accountChanged }
                     let sealed = try tokens.withBytes { try CargoHandoff.seal(account: current, clientToken: $0, webToken: $1, pairing: pairing, route: route) }
-                    try self.handoff.write(sealed)
+                    try destinationHandoff.write(sealed)
                     guard model.saveCargoGrant(sealed.metadata, accountID: id) else {
-                        try self.handoff.revoke(steamID: steamID)
+                        try destinationHandoff.revoke(steamID: steamID)
                         throw CargoHandoffError.writeFailed
                     }
-                    self.messages[id] = "Granted to Cargo. Activate it in Cargo Access."
+                    self.messages[id] = "Granted to \(pairing.destination.displayName). Activate it in \(pairing.destination.displayName) Access."
                 } catch {
                     if self.generations[id] == generation, self.isUnlocked, !Task.isCancelled { self.messages[id] = Self.safeMessage(error) }
                 }
@@ -142,7 +177,8 @@ final class CargoGrantService: ObservableObject {
             cancel(id)
             guard let account = model?.accounts.first(where: { $0.id == id }), let steamID = account.steamID else { continue }
             do {
-                try handoff.revoke(steamID: steamID)
+                let destination = account.cargoGrant?.destination ?? pinnedDestination
+                try handoffs(destination).revoke(steamID: steamID)
                 guard recordRevocation(id) else { throw CargoHandoffError.writeFailed }
                 messages[id] = "Revoked from Cargo; account and history kept."
             } catch { messages[id] = Self.safeMessage(error) }
@@ -154,7 +190,7 @@ final class CargoGrantService: ObservableObject {
         return model?.saveCargoGrant(metadata, accountID: id) == true
     }
     func accountChanged(_ old: Account, to new: Account?) {
-        if new == nil || !Self.sameCredentials(old, new!) { cancel(old.id) }
+        if new == nil || new!.archived || !Self.sameCredentials(old, new!) { cancel(old.id) }
     }
     private static func sameCredentials(_ a: Account, _ b: Account) -> Bool {
         a.login == b.login && a.password == b.password && a.steamID == b.steamID && a.guardSecrets == b.guardSecrets
@@ -166,7 +202,7 @@ final class CargoGrantService: ObservableObject {
     }
     func lock() {
         for id in Array(jobs.keys) { cancel(id) }
-        messages = [:]; candidate = nil; signerFingerprint = nil; pinnedFingerprint = nil; message = nil
+        messages = [:]; cancelPin(); signerFingerprint = nil; pinnedFingerprint = nil; message = nil
     }
     private static func safeMessage(_ error: Error) -> String {
         if let error = error as? CargoHandoffError { return error.localizedDescription }

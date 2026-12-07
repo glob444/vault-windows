@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import AppKit
 @testable import VaultCore
 @testable import VaultApp
 
@@ -27,13 +28,257 @@ final class VaultModelTests: XCTestCase {
     }
 
     @MainActor
-    private func withModel(accounts: [Account], _ body: (VaultModel, URL, SymmetricKey) throws -> Void) throws {
+    func testFilteredAccountsFollowSortPreference() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-model-sort-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let older = Account(displayName: "Alpha", login: "alpha", createdAt: Date(timeIntervalSince1970: 1_000))
+        let newer = Account(displayName: "Zulu", login: "zulu", createdAt: Date(timeIntervalSince1970: 2_000))
+        let document = VaultDocument(accounts: [older, newer])
+        func names(_ sort: VaultPreferences.AccountSort) -> [String] {
+            var preferences = VaultPreferences(); preferences.accountSort = sort
+            let model = VaultModel(store: VaultStore(directory: root), key: SymmetricKey(size: .bits256), document: document,
+                                   accountsDirectory: root.appendingPathComponent("inbox"), preferences: preferences)
+            return model.filteredAccounts.map(\.displayName)
+        }
+        XCTAssertEqual(names(.name), ["Alpha", "Zulu"])
+        XCTAssertEqual(names(.newest), ["Zulu", "Alpha"])
+        XCTAssertEqual(names(.oldest), ["Alpha", "Zulu"])
+    }
+
+    @MainActor
+    func testListFiltersKeepAListedSelectionAndSurviveGroupRemoval() throws {
+        let runners = VaultCore.Group(name: "Runners", colorHex: "#1F3A5F")
+        let spare = VaultCore.Group(name: "Spare", colorHex: "#8E8E93")
+        let alpha = Account(displayName: "Alpha", login: "alpha", groupID: runners.id)
+        let bravo = Account(displayName: "Bravo", login: "bravo")
+        let old = Account(displayName: "Old", login: "old", groupID: runners.id, archived: true)
+        try withModel(groups: [runners, spare], accounts: [alpha, bravo, old]) { model, _, _ in
+            XCTAssertEqual(model.accountCount(inGroup: nil), 2)
+            XCTAssertEqual(model.accountCount(inGroup: runners.id), 1)
+            XCTAssertEqual(model.accountCount(inGroup: spare.id), 0)
+            XCTAssertEqual(model.archivedCount, 1)
+
+            model.selectedID = bravo.id
+            model.showList(.group(nil))
+            XCTAssertEqual(model.selectedID, bravo.id, "a still-listed selection stays")
+            model.showList(.group(runners.id))
+            XCTAssertEqual(model.listFilter, .group(runners.id))
+            XCTAssertEqual(model.selectedID, alpha.id, "Bravo isn't a Runner, so the first Runner is picked")
+            model.showList(.group(nil))
+            XCTAssertEqual(model.selectedID, alpha.id)
+
+            model.showList(.archived)
+            XCTAssertEqual(model.listFilter, .archived)
+            XCTAssertNil(model.filterGroupID)
+            XCTAssertEqual(model.selectedID, old.id)
+
+            model.showList(.group(spare.id))
+            XCTAssertNil(model.selectedID, "an empty group selects nothing")
+            model.updateGroups([runners])
+            XCTAssertEqual(model.listFilter, .group(nil), "removing the shown group falls back to All")
+            XCTAssertEqual(model.selectedID, model.filteredAccounts.first?.id)
+            XCTAssertNotNil(model.selectedID)
+
+            model.showList(.deleted)
+            XCTAssertEqual(model.listFilter, .deleted)
+            XCTAssertNil(model.selectedID)
+        }
+    }
+
+    @MainActor
+    func testSidebarSectionsFollowGroupOrderAndFoldWithoutHidingAccounts() throws {
+        let runners = VaultCore.Group(name: "Runners", colorHex: "#1F3A5F")
+        let main = VaultCore.Group(name: "Main", colorHex: "#5E5CE6")
+        let empty = VaultCore.Group(name: "Empty", colorHex: "#34C759")
+        let zed = Account(displayName: "Zed", login: "zed", groupID: runners.id)
+        let ann = Account(displayName: "Ann", login: "ann", groupID: runners.id)
+        let mia = Account(displayName: "Mia", login: "mia", groupID: main.id)
+        let loose = Account(displayName: "Loose", login: "loose")
+        let orphan = Account(displayName: "Orphan", login: "orphan", groupID: UUID())
+        let gone = Account(displayName: "Gone", login: "gone", groupID: runners.id, archived: true)
+        try withModel(groups: [runners, main, empty], accounts: [loose, mia, zed, orphan, ann, gone]) { model, _, _ in
+            defer { UserDefaults.standard.removeObject(forKey: "VaultPreferences") }
+            XCTAssertEqual(model.accountSections.map(\.title), ["Runners", "Main", "Ungrouped"], "empty groups are hidden, ungrouped comes last")
+            XCTAssertEqual(model.accountSections[0].accounts.map(\.displayName), ["Ann", "Zed"])
+            XCTAssertEqual(model.accountSections[2].accounts.map(\.displayName), ["Loose", "Orphan"], "an unknown group counts as ungrouped")
+            XCTAssertEqual(model.filteredAccounts.map(\.displayName), ["Ann", "Zed", "Mia", "Loose", "Orphan"], "list order matches the sections")
+            XCTAssertTrue(model.showsSectionHeaders)
+
+            let runnersSection = model.accountSections[0]
+            model.toggleSection(runnersSection.id)
+            XCTAssertTrue(model.isCollapsed(runnersSection))
+            XCTAssertEqual(model.filteredAccounts.count, 5, "folded accounts stay listed, so selection and empty state hold")
+            model.selectedID = zed.id
+            model.keepSelectionListed()
+            XCTAssertEqual(model.selectedID, zed.id)
+
+            model.searchText = "zed"
+            XCTAssertFalse(model.isCollapsed(runnersSection), "a search shows every match")
+            model.toggleSection(runnersSection.id)
+            model.setAllSectionsCollapsed(false)
+            model.searchText = ""
+            XCTAssertTrue(model.isCollapsed(runnersSection), "folding is inert while searching")
+
+            model.setAllSectionsCollapsed(true)
+            XCTAssertTrue(model.allSectionsCollapsed)
+            XCTAssertTrue(model.preferences.collapsedSections.contains(empty.id.uuidString), "groups that are empty now stay folded too")
+            model.setAllSectionsCollapsed(false)
+            XCTAssertTrue(model.preferences.collapsedSections.isEmpty)
+
+            model.toggleSection(empty.id.uuidString)
+            model.updateGroups([runners, main])
+            model.toggleSection(main.id.uuidString)
+            XCTAssertEqual(model.preferences.collapsedSections, [main.id.uuidString], "removed groups are pruned on the next fold")
+
+            model.showList(.archived)
+            XCTAssertTrue(model.accountSections.isEmpty)
+            XCTAssertEqual(model.filteredAccounts.map(\.displayName), ["Gone"])
+        }
+        try withModel(groups: [], accounts: [Account(displayName: "Solo", login: "solo")]) { model, _, _ in
+            XCTAssertFalse(model.showsSectionHeaders, "no groups in use means a plain list")
+        }
+    }
+
+    @MainActor
+    func testTradeHoldStartSurvivesEditorSavesAndRefreshesTheList() throws {
+        let secret = "AAECAwQFBgcICQoLDA0ODxAREhM="
+        let guarded = Account(displayName: "Alpha", login: "alpha", guardSecrets: GuardSecrets(sharedSecret: secret, identitySecret: secret))
+        let plain = Account(displayName: "Bravo", login: "bravo")
+        try withModel(accounts: [guarded, plain]) { model, _, _ in
+            XCTAssertTrue(model.tradeHoldStarts.isEmpty)
+            model.startTradeHold(for: plain.id)
+            XCTAssertNil(model.accounts.first { $0.id == plain.id }?.guardAddedAt)
+            model.startTradeHold(for: guarded.id)
+            let start = try XCTUnwrap(model.accounts.first { $0.id == guarded.id }?.guardAddedAt)
+            XCTAssertEqual(model.tradeHoldStarts[guarded.id], start)
+            // An editor holding the older copy must not wipe the stamp.
+            var stale = guarded; stale.notes = "edited"
+            model.update(stale)
+            XCTAssertEqual(model.accounts.first { $0.id == guarded.id }?.notes, "edited")
+            XCTAssertEqual(model.accounts.first { $0.id == guarded.id }?.guardAddedAt, start)
+        }
+    }
+
+    @MainActor
+    func testArchivedAccountsAreReadOnlyUntilRestored() throws {
+        let runners = VaultCore.Group(name: "Runners", colorHex: "#1F3A5F")
+        let secret = "AAECAwQFBgcICQoLDA0ODxAREhM="
+        let alpha = Account(displayName: "Alpha", login: "alpha", guardSecrets: GuardSecrets(sharedSecret: secret, identitySecret: secret), groupID: runners.id)
+        let bravo = Account(displayName: "Bravo", login: "bravo")
+        try withModel(groups: [runners], accounts: [alpha, bravo]) { model, _, _ in
+            model.showList(.group(runners.id))
+            model.selectedID = alpha.id
+            model.setArchived(alpha.id, true)
+            XCTAssertTrue(model.isArchived(alpha.id))
+            XCTAssertNotEqual(model.selectedID, alpha.id, "the archived account leaves the live list, like a deleted one")
+            XCTAssertEqual(model.accountCount(inGroup: nil), 1)
+
+            model.showList(.archived)
+            XCTAssertEqual(model.selectedID, alpha.id)
+            model.copy(alpha)
+            XCTAssertEqual(model.selectedID, alpha.id, "clicking an archived row still selects it")
+            XCTAssertNil(model.copiedID, "but never copies its code")
+            model.startTradeHold(for: alpha.id)
+            XCTAssertNil(model.accounts.first { $0.id == alpha.id }?.guardAddedAt)
+            model.signIn(alpha)
+            XCTAssertFalse(model.signingIn.contains(alpha.id))
+
+            model.setArchived(alpha.id, false)
+            XCTAssertFalse(model.isArchived(alpha.id))
+            XCTAssertEqual(model.listFilter, .group(nil), "restore lands in All accounts")
+            XCTAssertEqual(model.selectedID, alpha.id)
+            XCTAssertEqual(model.accounts.first { $0.id == alpha.id }?.guardSecrets, alpha.guardSecrets, "nothing is lost")
+        }
+    }
+
+    @MainActor
+    func testDraggingAnAccountSetsCustomOrderAndMovesItIntoTheDropGroup() throws {
+        let runners = VaultCore.Group(name: "Runners", colorHex: "#1F3A5F", grantsEngineAccess: true)
+        let main = VaultCore.Group(name: "Main", colorHex: "#5E5CE6")
+        let charlie = Account(displayName: "Charlie", login: "charlie", groupID: main.id)
+        let alpha = Account(displayName: "Alpha", login: "alpha", groupID: main.id)
+        let bravo = Account(displayName: "Bravo", login: "bravo", groupID: main.id)
+        let zed = Account(displayName: "Zed", login: "zed", groupID: runners.id)
+        let loose = Account(displayName: "Loose", login: "loose")
+        try withModel(groups: [runners, main], accounts: [charlie, alpha, bravo, zed, loose]) { model, _, _ in
+            model.preferences.accountSort = .name
+            let names = { model.accountSections.map { $0.accounts.map(\.displayName) } }
+            XCTAssertEqual(names(), [["Zed"], ["Alpha", "Bravo", "Charlie"], ["Loose"]])
+
+            // Within a group: the on-screen order is kept and only Charlie moves.
+            model.moveAccount(charlie.id, to: .account(alpha.id, after: false))
+            XCTAssertEqual(model.preferences.accountSort, .custom)
+            XCTAssertEqual(names(), [["Zed"], ["Charlie", "Alpha", "Bravo"], ["Loose"]])
+            XCTAssertTrue(model.history?.entries.isEmpty ?? false, "reordering alone writes no history")
+
+            // Onto another group's row: joins that group, recorded in history.
+            model.moveAccount(bravo.id, to: .account(zed.id, after: true))
+            XCTAssertEqual(names(), [["Zed", "Bravo"], ["Charlie", "Alpha"], ["Loose"]])
+            XCTAssertEqual(model.accounts.first { $0.id == bravo.id }?.groupID, runners.id)
+            XCTAssertEqual(model.history?.entries.map(\.accountID), [bravo.id])
+
+            // Onto a header: top of that group. Ungrouped clears the group.
+            model.moveAccount(loose.id, to: .section(main.id))
+            XCTAssertEqual(names(), [["Zed", "Bravo"], ["Loose", "Charlie", "Alpha"]])
+            model.moveAccount(alpha.id, to: .section(nil))
+            XCTAssertEqual(names(), [["Zed", "Bravo"], ["Loose", "Charlie"], ["Alpha"]])
+            XCTAssertNil(model.accounts.first { $0.id == alpha.id }?.groupID)
+
+            // The order lives in the vault itself, so it survives a restart and reaches other sort choices unharmed.
+            XCTAssertEqual(model.document?.accounts.map(\.displayName), ["Loose", "Charlie", "Zed", "Bravo", "Alpha"])
+
+            // No reordering while a search shows part of the list.
+            model.searchText = "a"
+            model.moveAccount(alpha.id, to: .section(main.id))
+            XCTAssertNil(model.accounts.first { $0.id == alpha.id }?.groupID)
+        }
+    }
+
+    @MainActor
+    func testDraggingGroupsReordersThemAndUngroupedStaysLast() throws {
+        let a = VaultCore.Group(name: "A", colorHex: "#111111")
+        let b = VaultCore.Group(name: "B", colorHex: "#222222")
+        let c = VaultCore.Group(name: "C", colorHex: "#333333")
+        try withModel(groups: [a, b, c], accounts: [Account(displayName: "One", login: "one", groupID: a.id)]) { model, _, _ in
+            model.moveGroup(c.id, to: a.id, after: false)
+            XCTAssertEqual(model.groups.map(\.name), ["C", "A", "B"])
+            model.moveGroup(c.id, to: b.id, after: true)
+            XCTAssertEqual(model.groups.map(\.name), ["A", "B", "C"])
+            model.moveGroup(a.id, to: nil, after: false)
+            XCTAssertEqual(model.groups.map(\.name), ["B", "C", "A"])
+            model.moveGroup(a.id, to: a.id, after: true)
+            XCTAssertEqual(model.groups.map(\.name), ["B", "C", "A"])
+            XCTAssertTrue(model.history?.entries.isEmpty ?? false)
+        }
+    }
+
+    @MainActor
+    func testGroupLogoIsSavedAndOldGroupsDecodeWithoutOne() throws {
+        let main = VaultCore.Group(name: "Main", colorHex: "#5E5CE6")
+        try withModel(groups: [main], accounts: []) { model, _, _ in
+            model.setGroupLogo(main.id, svg: GroupLogo.clover)
+            XCTAssertEqual(model.groups.first?.logoSVG, GroupLogo.clover)
+            XCTAssertNotNil(NSImage(data: Data(GroupLogo.clover.utf8)), "the built-in logo renders")
+            model.setGroupLogo(main.id, svg: nil)
+            XCTAssertNil(model.groups.first?.logoSVG)
+        }
+        let old = ##"{"id":"6F1C2C0E-9B53-4C3B-9B0B-2D6C7E1F0A11","name":"Main","colorHex":"#5E5CE6","grantsEngineAccess":false}"##
+        let decoded = try JSONDecoder().decode(VaultCore.Group.self, from: Data(old.utf8))
+        XCTAssertNil(decoded.logoSVG)
+        XCTAssertThrowsError(try GroupLogo.markup(from: Data("hello".utf8)))
+        XCTAssertThrowsError(try GroupLogo.markup(from: Data(count: GroupLogo.maxBytes + 1)))
+        XCTAssertEqual(try GroupLogo.markup(from: Data(" <svg/> ".utf8)), "<svg/>")
+    }
+
+    @MainActor
+    private func withModel(groups: [VaultCore.Group] = VaultCore.Group.defaults, accounts: [Account],
+                           _ body: (VaultModel, URL, SymmetricKey) throws -> Void) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-model-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let key = SymmetricKey(size: .bits256)
         let store = VaultStore(directory: root.appendingPathComponent("store"))
-        let document = VaultDocument(accounts: accounts)
+        let document = VaultDocument(groups: groups, accounts: accounts)
         try store.save(document, key: key)
         let model = VaultModel(store: store, key: key, document: document, accountsDirectory: root.appendingPathComponent("inbox"))
         try body(model, root, key)

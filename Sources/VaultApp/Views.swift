@@ -37,67 +37,95 @@ struct AccountRow: View {
     @EnvironmentObject var model: VaultModel
     @Environment(\.openWindow) private var openWindow
     let account: Account
+    @State private var hovering = false
     var body: some View {
         let copied = model.copiedID == account.id
         let selected = model.selectedID == account.id || model.cargoSelection.contains(account.id)
         HStack(spacing: 10) {
-            Avatar(account: account)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
+            AccountLogoTile(account: account, size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
                     Text(account.displayName).font(.ui(13, .semibold)).lineLimit(1)
-                    let n = model.pendingCount(for: account)
-                    if n > 0 { PendingBadge(count: n) }
+                        .foregroundStyle(account.archived ? .secondary : .primary)
+                    if account.isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color.yellow)
+                            .accessibilityLabel("Favorite")
+                    }
+                    if !account.archived, let start = model.tradeHoldStarts[account.id] {
+                        TradeHoldBadge(clock: model.guardClock, start: start)
+                    }
                 }
                 Text(account.login).font(.ui(11)).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer(minLength: 6)
-            if copied {
-                Label("Copied", systemImage: "checkmark")
-                    .font(.ui(13, .semibold)).foregroundStyle(.green)
-            } else if model.preferences.hideListCodes && account.hasGuard {
-                Text("•••••").font(.custom("Menlo", size: 17)).foregroundStyle(.secondary)
-            } else if let code = model.code(for: account) {
-                Text(code).font(.custom("Menlo", size: 17).weight(.bold)).tracking(1)
+            Spacer(minLength: 4)
+            // Only reads an already-known count and opens this account's window on click.
+            ConfirmationsPill(account: account, revealed: hovering)
+                .fixedSize()
+            if account.archived {
+                Image(systemName: "archivebox").font(.ui(13)).foregroundStyle(.tertiary).help("Archived")
             } else {
-                Text("no guard").font(.ui(11)).foregroundStyle(.tertiary)
+                // Fixed size: when the hover pill appears, the name truncates instead of the code wrapping.
+                AccountRowGuard(clock: model.guardClock, account: account,
+                                copied: copied, hideCode: model.preferences.hideListCodes)
+                    .fixedSize()
+                    .contentShape(Rectangle())
+                    // Clicking the code itself always copies it, whatever the row-click setting is.
+                    .onTapGesture { handleTap(copyCode: true) }
+                    .help("Click to copy the code")
             }
-            if account.hasGuard { CountdownRing(seconds: model.secondsRemaining) }
         }
-        .padding(.horizontal, 12)
-        .frame(height: Metrics.rowHeight)
-        .background(copied ? Color.green.opacity(0.12) : (selected ? Color.accentColor.opacity(0.10) : Color.clear))
+        .padding(.horizontal, 8)
+        .frame(height: Metrics.rowHeight - 4)
+        .background(RowHighlight(fill: copied ? Color.green.opacity(0.16)
+                                 : selected ? Palette.selection
+                                 : hovering ? Palette.hover : Color.clear))
+        .padding(.horizontal, 6).padding(.vertical, 2)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
-                if model.cargoSelection.isEmpty, let selected = model.selectedID { model.cargoSelection.insert(selected) }
-                if model.cargoSelection.contains(account.id) { model.cargoSelection.remove(account.id) }
-                else { model.cargoSelection.insert(account.id) }
-                return
-            }
-            model.cargoSelection = []
-            if model.preferences.copyCodeOnClick { model.copy(account) }
-            else { model.selectedID = account.id }
-        }
+        .onHover { hovering = $0 }
+        .modifier(SidebarReorderable(item: .account(account.id), target: .account(account), key: account.id.uuidString, height: Metrics.rowHeight))
+        .onTapGesture { handleTap(copyCode: model.preferences.copyCodeOnClick) }
         .contextMenu {
-            CargoAccountActions(service: model.cargo, ids: model.cargoSelection.contains(account.id) ? Array(model.cargoSelection) : [account.id])
-            Divider()
-            BrowserLoginButton(account: account)
-            BrowserMenu(account: account)
-            Divider()
-            Button("Open confirmations") {
-                model.selectedID = account.id
-                openWindow(id: "confirmations", value: account.id)
-                NSApp.activate(ignoringOtherApps: true)
+            if account.archived {
+                Button("Restore") { model.setArchived(account.id, false) }
+            } else {
+                liveAccountMenu
             }
-            Divider()
-            Button("Copy code") { model.copy(account) }.disabled(!account.hasGuard)
-            Button("Copy login") { model.copyText(account.login) }
-            Button("Copy password") { model.copyText(account.password) }.disabled(account.password.isEmpty)
-            Divider()
-            Button("Open folder") { model.openFolder(for: account) }
-            Divider()
-            Button(account.archived ? "Unarchive" : "Archive") { var a = account; a.archived.toggle(); model.update(a) }
         }
+    }
+
+    private func handleTap(copyCode: Bool) {
+        if account.archived { model.cargoSelection = []; model.selectedID = account.id; return }
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+            if model.cargoSelection.isEmpty, let selected = model.selectedID { model.cargoSelection.insert(selected) }
+            if model.cargoSelection.contains(account.id) { model.cargoSelection.remove(account.id) }
+            else { model.cargoSelection.insert(account.id) }
+            return
+        }
+        model.cargoSelection = []
+        if copyCode { model.copy(account) }
+        else { model.selectedID = account.id }
+    }
+
+    @ViewBuilder private var liveAccountMenu: some View {
+        CargoAccountActions(service: model.cargo, ids: model.cargoSelection.contains(account.id) ? Array(model.cargoSelection) : [account.id])
+        Divider()
+        BrowserLoginButton(account: account)
+        BrowserMenu(account: account)
+        Divider()
+        Button("Open confirmations") { model.openConfirmations(account.id, using: openWindow) }
+        Divider()
+        Button("Copy code") { model.copy(account) }.disabled(!account.hasGuard)
+        if account.hasGuard, model.tradeHoldStarts[account.id].flatMap({ TradeHold.remaining(from: $0, now: Date()) }) == nil {
+            Button("Start \(TradeHold.days)-day trade hold") { model.startTradeHold(for: account.id) }
+        }
+        Button("Copy login") { model.copyText(account.login) }
+        Button("Copy password") { model.copyText(account.password) }.disabled(account.password.isEmpty)
+        Divider()
+        Button("Open folder") { model.openFolder(for: account) }
+        Divider()
+        Button("Archive") { model.setArchived(account.id, true) }
     }
 }
 
@@ -105,8 +133,8 @@ struct LockedView: View {
     @EnvironmentObject var model: VaultModel
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "lock.shield").font(.ui(34)).foregroundStyle(.secondary)
-            Text("Vault is locked").font(.ui(14, .semibold))
+            Image(systemName: "lock").font(.system(size: 28, weight: .light)).foregroundStyle(.tertiary)
+            Text("Vault is locked").font(.ui(13, .medium)).foregroundStyle(.secondary)
             Button("Unlock") { model.unlock() }.keyboardShortcut(.defaultAction)
             if model.recoveryAvailable {
                 Button("Recover or reset…") { model.beginRecovery() }.buttonStyle(.link)
@@ -125,8 +153,10 @@ struct EmptyState: View {
     @Binding var showAdd: Bool
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "tray").font(.ui(30)).foregroundStyle(.secondary)
-            Text(model.accounts.isEmpty ? "No accounts yet" : "Nothing matches").font(.ui(13, .semibold))
+            Image(systemName: model.accounts.isEmpty ? "tray" : "magnifyingglass")
+                .font(.system(size: 24, weight: .light)).foregroundStyle(.tertiary)
+            Text(model.accounts.isEmpty ? "No accounts yet" : "Nothing matches")
+                .font(.ui(13, .medium)).foregroundStyle(.secondary)
             if model.accounts.isEmpty {
                 if model.sdaStoreDetected { Button("Import from SDA…") { model.importFromSDA() } }
                 Button("Import files…") { model.importFiles() }
@@ -138,32 +168,93 @@ struct EmptyState: View {
     }
 }
 
+/// Rounded, inset highlight shared by sidebar rows and section headers.
+struct RowHighlight: View {
+    let fill: Color
+    var radius: CGFloat = 8
+    var body: some View { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill) }
+}
+
 struct AccountList: View {
     @EnvironmentObject var model: VaultModel
     @Binding var showAdd: Bool
+    /// The menu bar popover sits on a translucent background, where a pinned header would show as a slab.
+    var pinsSectionHeaders = true
+    /// Drag to reorder accounts and groups. The menu bar popover turns it off.
+    var allowsReorder = true
+    /// The menu bar popover has no sidebar, so it gets the compact header (chips, Archived menu)
+    /// whatever the main window's mode is.
+    var inPopover = false
+    @StateObject private var drag = SidebarDrag()
+
+    /// No sidebar next to the list: compact main window or the popover.
+    private var compact: Bool { inPopover || !model.showDetails }
+
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Search", text: $model.searchText)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
-            Picker("", selection: filterBinding) {
-                Text("All").tag("all")
-                Text("Archived").tag("archived")
-                Text("Deleted").tag("deleted")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .padding(.horizontal, 12).padding(.bottom, 6)
-            if !model.archivedFilter && !model.deletedFilter {
-                Picker("Group", selection: $model.filterGroupID) {
-                    Text("All groups").tag(UUID?.none)
-                    ForEach(model.groups) { group in Text(group.name).tag(Optional(group.id)) }
+            HStack(spacing: 4) {
+                searchField
+                if model.showsSectionHeaders && !model.deletedFilter {
+                    let folded = model.allSectionsCollapsed
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) { model.setAllSectionsCollapsed(!folded) }
+                    } label: {
+                        Image(systemName: folded ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.isSearching)
+                    .accessibilityLabel(folded ? "Expand all groups" : "Collapse all groups")
+                    .help(folded ? "Expand all groups" : "Collapse all groups")
                 }
-                .pickerStyle(.menu).labelsHidden().controlSize(.small)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if !model.deletedFilter {
+                    Menu {
+                        Picker("Sort by", selection: $model.preferences.accountSort) {
+                            ForEach(VaultPreferences.AccountSort.allCases, id: \.self) { sort in
+                                Text(sort.label).tag(sort)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .foregroundStyle(.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Sort accounts")
+                    .help("Sort: \(model.preferences.accountSort.label)")
+                }
+                // Archived and Deleted are monthly chores, so they sit behind one small button.
+                // With the sidebar showing, they live there instead.
+                if compact {
+                    Menu {
+                        Button("Archived (\(model.archivedCount))") { model.showList(.archived) }
+                        Button("Deleted (\(model.deletedEntries.count))") { model.showList(.deleted) }
+                    } label: {
+                        Image(systemName: model.archivedFilter || model.deletedFilter ? "archivebox.fill" : "archivebox")
+                            .foregroundStyle(.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Archived and deleted")
+                    .help("Archived and deleted")
+                }
+            }
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
+            if model.archivedFilter || model.deletedFilter {
+                HStack {
+                    Button { model.showList(.group(nil)) } label: { Label("All accounts", systemImage: "chevron.left") }
+                        .buttonStyle(.link).font(.ui(12))
+                    Spacer()
+                    Text(model.deletedFilter ? "Deleted" : "Archived").font(.ui(12, .semibold)).foregroundStyle(.secondary)
+                }
                 .padding(.horizontal, 12).padding(.bottom, 6)
-                .onChange(of: model.filterGroupID) { _, _ in model.selectedID = model.filteredAccounts.first?.id }
+            } else if compact {
+                GroupChips()
+            } else {
+                listTitle
             }
             if model.deletedFilter {
                 if model.filteredDeletedEntries.isEmpty {
@@ -172,99 +263,233 @@ struct AccountList: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(model.filteredDeletedEntries) { entry in
-                                DeletedAccountRow(entry: entry)
-                                Divider().padding(.leading, 12)
-                            }
+                            ForEach(model.filteredDeletedEntries) { DeletedAccountRow(entry: $0) }
                         }
+                        .padding(.vertical, 2)
                     }
+                    .scrollIndicators(.never)
                 }
-            } else if model.filteredAccounts.isEmpty {
-                EmptyState(showAdd: $showAdd)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(model.filteredAccounts) { account in
-                            AccountRow(account: account)
-                            Divider().padding(.leading, 58)
+                accounts
+                    .environmentObject(drag)
+                    .environment(\.sidebarReorder, allowsReorder)
+            }
+        }
+        .alert("Move to a group with engine access?",
+               isPresented: Binding(get: { drag.pendingEngineMove != nil }, set: { if !$0 { drag.pendingEngineMove = nil } }),
+               presenting: drag.pendingEngineMove) { move in
+            Button("Move") { withAnimation(.snappy(duration: 0.22)) { model.moveAccount(move.accountID, to: move.target) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { move in
+            Text("\(move.accountName) will join \(move.groupName). The Manager can use accounts in this group.")
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.tertiary)
+            TextField("Search", text: $model.searchText)
+                .textFieldStyle(.plain)
+                .font(.ui(12))
+                .foregroundStyle(.primary)
+            if model.isSearching {
+                Button { model.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 11))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel("Clear search")
+                .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.card))
+        .padding(.trailing, 2)
+    }
+
+    /// Expanded mode: which list the sidebar picked, e.g. "Clover 12".
+    private var listTitle: some View {
+        let filter = model.listFilter
+        var group: VaultCore.Group?
+        var name = "All accounts"
+        if case .group(let id?) = filter, let match = model.groups.first(where: { $0.id == id }) {
+            group = match; name = match.name
+        } else if filter == .favorites {
+            name = "Favorites"
+        } else if filter == .ungrouped {
+            name = "Ungrouped"
+        }
+        let count = model.filteredAccounts.count
+        return HStack(spacing: 7) {
+            if let group {
+                GroupTile(group: group, size: 16)
+            } else if filter == .ungrouped {
+                GroupTile(group: nil, size: 16)
+            } else if filter == .favorites {
+                Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.yellow)
+                    .frame(width: 16, height: 16)
+            } else {
+                Image(systemName: "square.stack.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+            }
+            Text(name).font(.ui(13, .semibold)).lineLimit(1).truncationMode(.tail)
+            Text("\(count)").font(.ui(12)).monospacedDigit().foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 22)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name), \(count) account\(count == 1 ? "" : "s")")
+    }
+
+    @ViewBuilder private var accounts: some View {
+        let sections = model.accountSections
+        if model.filteredAccounts.isEmpty {
+            EmptyState(showAdd: $showAdd)
+        } else if sections.contains(where: { $0.group != nil }) {
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: pinsSectionHeaders ? [.sectionHeaders] : []) {
+                    ForEach(sections) { section in
+                        let collapsed = model.isCollapsed(section)
+                        Section {
+                            if !collapsed {
+                                ForEach(section.accounts) { AccountRow(account: $0) }
+                            }
+                        } header: {
+                            AccountSectionHeader(section: section, collapsed: collapsed, pinned: pinsSectionHeaders)
+                        } footer: {
+                            Color.clear.frame(height: 6)
                         }
                     }
                 }
             }
+            // No scroll bar: when it appears (e.g. after unfolding a group) it narrows the
+            // rows for a moment and the codes jump. Trackpad and wheel scrolling still work.
+            .scrollIndicators(.never)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.filteredAccounts) { AccountRow(account: $0) }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollIndicators(.never)
         }
-    }
-
-    private var filterBinding: Binding<String> {
-        Binding(
-            get: { model.deletedFilter ? "deleted" : (model.archivedFilter ? "archived" : "all") },
-            set: { v in
-                model.flushAllHistory()
-                model.deletedFilter = (v == "deleted")
-                model.archivedFilter = (v == "archived")
-                model.filterGroupID = nil
-                model.selectedID = model.deletedFilter ? model.filteredDeletedEntries.first?.accountID : model.filteredAccounts.first?.id
-            })
     }
 }
 
+/// A group's sticky title in the sidebar. Click folds it; Option-click folds every group.
+struct AccountSectionHeader: View {
+    @EnvironmentObject var model: VaultModel
+    let section: VaultModel.AccountSection
+    let collapsed: Bool
+    let pinned: Bool
+    @State private var hovering = false
+    @EnvironmentObject private var drag: SidebarDrag
+    var body: some View {
+        let pending = collapsed ? section.accounts.reduce(0) { $0 + model.pendingCount(for: $1) } : 0
+        let dropInto = drag.indicator == .into(section.id)
+        // A plain view rather than a Button, so the header can also be dragged.
+        HStack(spacing: 7) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(collapsed ? 0 : 90))
+                .frame(width: 10)
+                .opacity(model.isSearching ? 0 : 1)
+            GroupTile(group: section.group, size: 16)
+            Text(section.title)
+                .font(.ui(11.5, .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 6)
+            if pending > 0 { AmberBadge(count: pending).transition(.scale.combined(with: .opacity)) }
+            Text("\(section.accounts.count)")
+                .font(.ui(11, .medium)).monospacedDigit()
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RowHighlight(fill: dropInto ? Color.accentColor.opacity(0.2)
+                                 : hovering && !model.isSearching ? Palette.hover : .clear, radius: 6))
+        .padding(.horizontal, 6).padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture {
+            let everyGroup = NSApp.currentEvent?.modifierFlags.contains(.option) == true
+            withAnimation(.snappy(duration: 0.22)) {
+                if everyGroup { model.setAllSectionsCollapsed(!collapsed) } else { model.toggleSection(section.id) }
+            }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.toggleSection(section.id) }
+        .background(pinned ? Color(nsColor: .windowBackgroundColor) : Color.clear)
+        .modifier(SidebarReorderable(item: section.group.map { .group($0.id) }, target: .section(section), key: section.id, height: 30))
+        .contextMenu {
+            Button("Collapse all") { withAnimation(.snappy(duration: 0.22)) { model.setAllSectionsCollapsed(true) } }
+                .disabled(model.isSearching || model.allSectionsCollapsed)
+            Button("Expand all") { withAnimation(.snappy(duration: 0.22)) { model.setAllSectionsCollapsed(false) } }
+                .disabled(model.isSearching || model.preferences.collapsedSections.isEmpty)
+            Divider()
+            if let group = section.group {
+                Menu("Logo") {
+                    GroupLogoMenuItems(current: group.logoSVG) { model.setGroupLogo(group.id, svg: $0) }
+                }
+            }
+            Button("Edit groups…") { model.showingGroups = true }
+        }
+        .accessibilityLabel("\(section.title), \(section.accounts.count) account\(section.accounts.count == 1 ? "" : "s")")
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Compact window and popover only; expanded mode keeps these in the sidebar.
 struct FooterBar: View {
     @EnvironmentObject var model: VaultModel
     var showOpen = false
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        // Button hit padding takes up the existing gaps, keeping labels in place.
-        HStack(spacing: showOpen ? 2 : 8) {
-            HStack(spacing: 4) {
-                if showOpen {
-                    Button("Open Vault") {
-                        openWindow(id: "main")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
-                Button {
-                    guard let account = model.selected else { return }
-                    openWindow(id: "confirmations", value: account.id)
+        HStack(spacing: 2) {
+            confirmationsButton
+                .layoutPriority(1)
+            if showOpen {
+                Button("Open Vault") {
+                    openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Confirmations")
-                        if let account = model.selected, model.pendingCount(for: account) > 0 {
-                            PendingBadge(count: model.pendingCount(for: account))
-                        }
-                    }
                 }
-                .disabled(!model.unlocked || model.selected == nil)
-                .help(model.selected.map { "Open confirmations for \($0.displayName)" } ?? "Select an account first")
+                .fixedSize()
             }
-            .fixedSize()
-
-            if !showOpen { Spacer(minLength: 0) }
+            Spacer(minLength: 4)
             if !showOpen, let s = model.statusMessage {
-                Text(s).font(.ui(10)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer(minLength: 0)
+                Text(s).font(.ui(10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
             }
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
+                // The toolbar toggle can land in the overflow menu when the title is long,
+                // so the compact window always keeps a visible way back to the sidebar.
                 if !showOpen {
-                    Button {
-                        model.toggleDetails()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(model.showDetails ? "Collapse" : "Expand")
-                            Image(systemName: model.showDetails ? "chevron.left.2" : "chevron.right.2")
-                                .font(.system(size: 9))
-                        }
+                    Button { model.toggleDetails() } label: {
+                        Image(systemName: "sidebar.left").font(.system(size: 13))
                     }
-                    .help(model.showDetails ? "Hide the details pane" : "Show the details pane")
-                    .keyboardShortcut("d", modifiers: [.command, .option])
+                    .accessibilityLabel("Expanded view")
+                    .help("Show sidebar and details (⌥⌘D)")
                 }
+
                 SettingsLink {
-                    Image(systemName: "gearshape").frame(width: 14)
+                    Image(systemName: "gearshape").font(.system(size: 13))
                 }
                 .accessibilityLabel("Settings")
                 .help("Settings")
 
-                Button(model.unlocked ? "Lock" : "Unlock") {
+                Button {
                     model.unlocked ? model.lock() : model.unlock()
+                } label: {
+                    Image(systemName: model.unlocked ? "lock" : "lock.open").font(.system(size: 13))
                 }
                 .accessibilityLabel(model.unlocked ? "Lock Vault" : "Unlock Vault")
                 .help(model.unlocked ? "Lock Vault" : "Unlock Vault")
@@ -284,18 +509,50 @@ struct FooterBar: View {
         .padding(.horizontal, 6)
         .frame(height: 40)
     }
+
+    /// Opens the existing window for the selected account. It only reads a count that is already known.
+    private var confirmationsButton: some View {
+        let account = model.selected
+        let count = account.map { model.pendingCount(for: $0) } ?? 0
+        return Button {
+            guard let account else { return }
+            model.openConfirmations(account.id, using: openWindow)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark.shield").font(.system(size: 11, weight: .semibold))
+                Text("Confirmations").lineLimit(1)
+                if count > 0 { AmberBadge(count: count) }
+            }
+        }
+        .disabled(!model.unlocked || account == nil || account?.archived == true)
+        .help(account.map { "Open confirmations for \($0.displayName)" } ?? "Select an account first")
+        .accessibilityLabel(count > 0 ? "Confirmations, \(count) pending" : "Confirmations")
+    }
 }
 
+/// Quiet footer button: secondary text that brightens on hover.
 struct FooterLinkButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 6)
-            .frame(height: 40)
-            .contentShape(Rectangle())
-            .foregroundStyle(isEnabled ? Color.accentColor : Color.secondary)
-            .opacity(configuration.isPressed ? 0.65 : 1)
+        FooterLinkButton(configuration: configuration)
+    }
+
+    private struct FooterLinkButton: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 6)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(hovering && isEnabled ? Palette.hover : Color.clear))
+                .frame(height: 40)
+                .contentShape(Rectangle())
+                .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary)
+                                 : hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .opacity(configuration.isPressed ? 0.65 : 1)
+                .onHover { hovering = $0 }
+        }
     }
 }
 
@@ -315,7 +572,7 @@ struct PopoverView: View {
     @State private var showAdd = false
     var body: some View {
         VStack(spacing: 0) {
-            if model.unlocked { AccountList(showAdd: $showAdd) } else { LockedView() }
+            if model.unlocked { AccountList(showAdd: $showAdd, pinsSectionHeaders: false, allowsReorder: false, inPopover: true) } else { LockedView() }
             Divider()
             FooterBar(showOpen: true)
         }
@@ -324,358 +581,9 @@ struct PopoverView: View {
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in model.importDropped(providers) }
         .sheet(isPresented: $showAdd) { AddAccountSheet() }
         .sheet(isPresented: $model.showingRecovery) { VaultRecoverySheet() }
+        .sheet(isPresented: $model.showingGroups) { GroupsSheet() }
         .sheet(item: $model.pendingSDAStore) { SDAPasskeySheet(store: $0) }
         .sheet(item: $model.guardSetupPresentation) { SteamGuardSetupView(service: model.guardSetup, accountID: $0.id) }
-    }
-}
-
-// MARK: - Main window
-
-struct MainWindowView: View {
-    @EnvironmentObject var model: VaultModel
-    @State private var showAdd = false
-    @State private var showExport = false
-    @State private var showGroups = false
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if model.unlocked { AccountList(showAdd: $showAdd) } else { LockedView() }
-                Divider()
-                FooterBar()
-            }
-            .frame(width: Metrics.listWidth)
-            if model.showDetails {
-                Divider()
-                DetailsPane()
-                    .frame(width: Metrics.detailsWidth)
-                    .background(Color(nsColor: .controlBackgroundColor))
-            }
-        }
-        .frame(width: model.showDetails ? Metrics.listWidth + Metrics.detailsWidth + 1 : Metrics.listWidth, height: Metrics.contentHeight)
-        // While the window frame animates, the content keeps its size and stays pinned
-        // to the top-left instead of floating to the centre of the larger window.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
-        .font(.ui(13))
-        .background(WindowAccessor { model.attach(window: $0) })
-        .onAppear { model.windowDidAppear() }
-        .onDisappear { model.windowDidDisappear() }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in model.importDropped(providers) }
-        .sheet(isPresented: $showAdd) { AddAccountSheet() }
-        .sheet(item: $model.pendingSDAStore) { SDAPasskeySheet(store: $0) }
-        .sheet(item: $model.guardSetupPresentation) { SteamGuardSetupView(service: model.guardSetup, accountID: $0.id) }
-        .sheet(isPresented: $showExport) { ExportSheet() }
-        .sheet(isPresented: $model.showingRecovery) { VaultRecoverySheet() }
-        .sheet(isPresented: $showGroups) { GroupsSheet() }
-        .toolbar {
-            if model.showDetails {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showExport = true } label: {
-                        let drives = model.externalVolumes
-                        Label(drives.count == 1 ? "Export to \(model.volumeName(drives[0]))" : "Export…", systemImage: "externaldrive")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    .help("Copy account information to a drive or folder")
-                    .disabled(!model.unlocked || model.accounts.isEmpty)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        actionItems
-                    } label: { Image(systemName: "plus") }
-                    .disabled(!model.unlocked)
-                }
-            } else {
-                // The narrow window fits one toolbar item; more get hidden behind
-                // the system overflow chevron, so everything goes in one menu.
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button(exportTitle) { showExport = true }
-                            .disabled(!model.unlocked || model.accounts.isEmpty)
-                        Divider()
-                        actionItems
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .disabled(!model.unlocked)
-                }
-            }
-        }
-    }
-}
-
-extension MainWindowView {
-    var exportTitle: String {
-        let drives = model.externalVolumes
-        return drives.count == 1 ? "Export to \(model.volumeName(drives[0]))…" : "Export…"
-    }
-
-    @ViewBuilder var actionItems: some View {
-        Button("Import from SDA…") { model.importFromSDA() }
-        Button("Import files…") { model.importFiles() }
-        if model.recoveryAvailable {
-            Button("Import .vaultexport / reset…") { model.beginRecovery() }
-        }
-        Button("Add account…") { showAdd = true }
-        CreateSteamAccountButton()
-        Divider()
-        Button("Open accounts folder") { model.openAccountsFolder() }
-            .help("One folder per account in ~/Vault Accounts. Files you put there are pulled into Vault automatically.")
-        Divider()
-        Button("Edit groups…") { showGroups = true }
-    }
-}
-
-// MARK: - Details pane (editable)
-
-struct DetailsPane: View {
-    @EnvironmentObject var model: VaultModel
-    var body: some View {
-        if !model.unlocked {
-            placeholder("Unlock to see details")
-        } else if let entry = model.selectedDeletedEntry {
-            DeletedAccountDetails(entry: entry)
-        } else if let account = model.selected {
-            AccountDetailsView(account: account).id(account.id)
-        } else {
-            placeholder("Select an account")
-        }
-    }
-    private func placeholder(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-struct AccountEditor: View {
-    @EnvironmentObject var model: VaultModel
-    @State var account: Account
-    @State private var showPassword = false
-    @State private var showRevocation = false
-    @State private var revealedFields: Set<UUID> = []
-    @State private var confirmDelete = false
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    Avatar(account: account, size: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("Name", text: $account.displayName).textFieldStyle(.plain).font(.ui(18, .bold))
-                        Text(account.login).font(.ui(12)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Menu {
-                        CargoAccountActions(service: model.cargo, ids: [account.id])
-                    } label: { Image(systemName: "shippingbox") }.help("Cargo access")
-                    Button { model.openFolder(for: account) } label: { Image(systemName: "folder") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .help("Open this account's folder in Finder. Anything you put there is imported into Vault automatically.")
-                    Picker("", selection: $account.groupID) {
-                        Text("No group").tag(UUID?.none)
-                        ForEach(model.groups) { g in Text(g.name).tag(Optional(g.id)) }
-                    }
-                    .labelsHidden().controlSize(.small).frame(width: 110)
-                }
-
-                CargoAccountStatus(service: model.cargo, account: account)
-                if account.hasGuard {
-                    HStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("LOGIN CODE").font(.ui(10, .semibold)).foregroundStyle(.secondary)
-                            Text(model.code(for: account) ?? "—").font(.custom("Menlo", size: 32).weight(.bold)).tracking(2)
-                        }
-                        Spacer()
-                        ZStack {
-                            CountdownRing(seconds: model.secondsRemaining, size: 52)
-                            Text("\(model.secondsRemaining)").font(.ui(14, .semibold))
-                        }
-                    }
-                    .padding(14)
-                    .background(card)
-                    HStack(spacing: 10) {
-                        Button { model.copy(account) } label: {
-                            Text(model.copiedID == account.id ? "Copied" : "Copy code").frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent)
-                        if model.selected?.webSession != nil {
-                            Button {
-                                openWindow(id: "confirmations", value: account.id)
-                                NSApp.activate(ignoringOtherApps: true)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text("Confirmations")
-                                    if model.pendingCount(for: account) > 0 { PendingBadge(count: model.pendingCount(for: account)) }
-                                }.frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            Button { model.signIn(account) } label: {
-                                HStack(spacing: 6) {
-                                    if model.signingIn.contains(account.id) { ProgressView().controlSize(.small) }
-                                    Text(model.signingIn.contains(account.id) ? "Signing in…" : "Sign in to Steam")
-                                }.frame(maxWidth: .infinity)
-                            }.disabled(model.signingIn.contains(account.id) || account.password.isEmpty)
-                        }
-                    }
-                    if let session = model.selected?.webSession {
-                        HStack(spacing: 6) {
-                            Text("Steam session" + (session.refreshTokenExpiry.map { " · valid until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""))
-                                .font(.ui(10)).foregroundStyle(.tertiary)
-                            Spacer()
-                            Button("Sign out") { model.signOut(account) }.buttonStyle(.link).font(.ui(10))
-                        }
-                    } else if let err = model.confirmationErrors[account.id] {
-                        Text(err).font(.ui(10)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                    } else if account.password.isEmpty {
-                        Text("Add the password below to enable one-click Steam sign-in for confirmations.").font(.ui(10)).foregroundStyle(.tertiary)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("No Steam Guard on this account.").font(.ui(12)).foregroundStyle(.secondary)
-                        if account.steamRegistration?.pending != true {
-                            SteamGuardSetupButton(account: account).buttonStyle(.borderedProminent)
-                            Text("Uses your saved login and password. You can also import an existing maFile.")
-                                .font(.ui(11)).foregroundStyle(.secondary)
-                        }
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(card)
-                }
-
-                SteamRegistrationCard(accountID: account.id)
-                section("Account information")
-                VStack(spacing: 0) {
-                    row("Login") { TextField("", text: $account.login).textFieldStyle(.plain).font(mono) }
-                    if let conflict = model.loginConflict(account.login, excluding: account.id) {
-                        Text("Login already belongs to \(conflict.displayName). Changes are not saved until the login is unique.")
-                            .font(.ui(11)).foregroundStyle(.red).padding(.horizontal, 12).padding(.bottom, 8)
-                    }
-                    Divider()
-                    row("Password") {
-                        if showPassword || account.password.isEmpty { TextField("", text: $account.password).textFieldStyle(.plain).font(mono) }
-                        else { Text("••••••••").font(mono).frame(maxWidth: .infinity, alignment: .leading) }
-                        Button(showPassword ? "Hide" : "Show") { showPassword.toggle() }.buttonStyle(.link).font(.ui(11))
-                        Button("Copy") { model.copyText(account.password) }.buttonStyle(.link).font(.ui(11)).disabled(account.password.isEmpty)
-                    }
-                    Divider()
-                    row("SteamID64") { TextField("", text: Binding($account.steamID, replacingNilWith: "")).textFieldStyle(.plain).font(mono) }
-                    if let r = account.guardSecrets?.revocationCode, !r.isEmpty {
-                        Divider()
-                        row("Revocation") {
-                            Text(showRevocation ? r : "•••••••").font(mono).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button(showRevocation ? "Hide" : "Show") { showRevocation.toggle() }.buttonStyle(.link).font(.ui(11))
-                            Button("Copy") { model.copyText(r) }.buttonStyle(.link).font(.ui(11))
-                        }
-                    }
-                    ForEach($account.fields) { $field in
-                        Divider()
-                        row(field.label) {
-                            let hidden = field.kind == .secret && !field.value.isEmpty && !revealedFields.contains(field.id)
-                            if hidden { Text("••••••••").font(mono).frame(maxWidth: .infinity, alignment: .leading) }
-                            else { TextField("", text: $field.value).textFieldStyle(.plain).font(mono) }
-                            if field.kind == .secret && !field.value.isEmpty {
-                                Button(hidden ? "Show" : "Hide") {
-                                    if hidden { revealedFields.insert(field.id) } else { revealedFields.remove(field.id) }
-                                }.buttonStyle(.link).font(.ui(11))
-                            }
-                            Button("Copy") { model.copyText(field.value) }.buttonStyle(.link).font(.ui(11))
-                            Button { account.fields.removeAll { $0.id == field.id } } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .background(card)
-                Menu {
-                    ForEach(Field.presetLabels, id: \.self) { label in
-                        Button(label) { account.fields.append(Field(label: label, value: "", kind: Field.presetKind(for: label))) }
-                    }
-                } label: { Label("Add detail", systemImage: "plus") }
-                .menuStyle(.borderlessButton).font(.ui(12)).frame(width: 110)
-
-                section("Attachments")
-                VStack(spacing: 0) {
-                    ForEach($account.attachments) { $att in
-                        HStack(spacing: 8) {
-                            Image(systemName: iconName(att.filename)).foregroundStyle(.secondary).frame(width: 18)
-                            TextField("Label", text: $att.label).textFieldStyle(.plain).font(.ui(12))
-                            Text(att.filename).font(.ui(11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(att.byteCount), countStyle: .file))
-                                .font(.ui(11)).foregroundStyle(.tertiary)
-                            Button("Save…") { model.saveAttachmentAs(att) }.buttonStyle(.link).font(.ui(11))
-                            Button { model.removeAttachment(att, from: account); account.attachments.removeAll { $0.id == att.id } } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 12).frame(height: 34)
-                        if isImage(att.filename), let data = model.attachmentData(att), let img = NSImage(data: data) {
-                            Image(nsImage: img).resizable().scaledToFit().frame(maxHeight: 140).padding(.horizontal, 12).padding(.bottom, 8)
-                        }
-                        Divider()
-                    }
-                    HStack(spacing: 8) {
-                        Button { model.addAttachments(to: account); if let fresh = model.selected { account.attachments = fresh.attachments } } label: {
-                            Label("Add file", systemImage: "paperclip")
-                        }
-                        .buttonStyle(.link).font(.ui(12))
-                        Text("or paste a screenshot or file with ⌘V").font(.ui(11)).foregroundStyle(.tertiary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12).frame(height: 34)
-                }
-                .background(card)
-
-                section("Notes")
-                TextEditor(text: $account.notes)
-                    .font(.ui(12)).scrollContentBackground(.hidden)
-                    .frame(minHeight: 70).padding(8).background(card)
-
-                HStack {
-                    Toggle("Archived", isOn: $account.archived).font(.ui(12))
-                    Spacer()
-                    Button("Delete account…", role: .destructive) {
-                        Task { if await model.authorize(.delete(account.id)) { confirmDelete = true } }
-                    }.font(.ui(12))
-                }
-                if let p = model.keyProtection {
-                    Text(p == .userPresence ? "Key guarded by Touch ID in the Keychain" : "Key stored in the login keychain, Touch ID gate in app")
-                        .font(.ui(10)).foregroundStyle(.tertiary)
-                }
-            }
-            .padding(20)
-        }
-        // A text view drops pasted images, so ⌘V with an image or file on the
-        // clipboard attaches it to this account wherever focus is.
-        .background(PasteAttachmentCatcher { pasteboard in
-            guard model.pasteAttachments(from: pasteboard, to: account) else { return false }
-            if let fresh = model.accounts.first(where: { $0.id == account.id }) { account.attachments = fresh.attachments }
-            return true
-        })
-        .onChange(of: account) { _, new in
-            guard model.loginConflict(new.login, excluding: new.id) == nil else { return }
-            model.update(new)
-        }
-        .onChange(of: model.accountsChangedTick) { _, _ in
-            if let fresh = model.selected, fresh.id == account.id { account = fresh }
-        }
-        .confirmationDialog("Delete \(account.displayName)?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) { model.delete(account) }
-            Button("Cancel", role: .cancel) { model.cancelAuthorization(.delete(account.id)) }
-        } message: { Text("The account moves to Deleted and can be restored any time.") }
-        .onChange(of: model.unlocked) { _, unlocked in if !unlocked { confirmDelete = false } }
-    }
-
-    private var mono: Font { .custom("Menlo", size: 12) }
-    private func isImage(_ name: String) -> Bool { ["png", "jpg", "jpeg", "gif", "heic", "webp"].contains(name.split(separator: ".").last?.lowercased() ?? "") }
-    private func iconName(_ name: String) -> String { isImage(name) ? "photo" : (name.lowercased().hasSuffix(".pdf") ? "doc.richtext" : "doc") }
-    private var card: some View { RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)) }
-    private func section(_ t: String) -> some View { Text(t).font(.ui(13, .semibold)) }
-    private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) {
-            Text(label).font(.ui(12)).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
-            content()
-        }
-        .padding(.horizontal, 12).frame(height: 34)
-    }
-}
-
-extension Binding where Value == String {
-    init(_ source: Binding<String?>, replacingNilWith fallback: String) {
-        self.init(get: { source.wrappedValue ?? fallback },
-                  set: { source.wrappedValue = $0.isEmpty ? nil : $0 })
     }
 }
 

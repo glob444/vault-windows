@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { snapshot, useExpander } = require('../../Resources/TF2Utility/engine.cjs');
+const { snapshot, useExpander, useExpanders } = require('../../Resources/TF2Utility/engine.cjs');
 const steamID = '76561198000000000';
 function backpack() {
   return Object.assign(new EventEmitter(), {
@@ -59,4 +59,70 @@ test('capacity update after item removal is observed', async () => {
   tf2.emit('itemRemoved', { id: '123' });
   setTimeout(() => { tf2.backpackSlots = 400; }, 10);
   assert.equal((await pending).slots, 400);
+});
+
+function stocked(ids, { slots = 300, failOn } = {}) {
+  const tf2 = backpack();
+  tf2.backpackSlots = slots;
+  tf2.backpack = [...ids.map(id => ({ id, def_index: 5050 })), { id: '456', def_index: 5021 }];
+  // Records the capacity Steam reported when each use was sent.
+  tf2.useItem = function (id) {
+    this.calls.push([id, this.backpackSlots]);
+    if (id === failOn) throw new Error('send failed');
+    setTimeout(() => { this.backpack = this.backpack.filter(item => item.id !== id); this.backpackSlots += 100; this.emit('itemRemoved', { id }); }, 2);
+  };
+  return tf2;
+}
+const batch = (assetIDs, expectedSlots = 300) => ({ steamID, assetIDs, expectedSlots });
+
+test('a batch waits for each confirmation before sending the next expander', async () => {
+  const tf2 = stocked(['123', '124', '125']), sent = [], used = [];
+  const result = await useExpanders(tf2, batch(['123', '124', '125']), {
+    pollMs: 2, onSent: (index, total) => sent.push(`${index}/${total}`), onUsed: (count, slots) => used.push([count, slots])
+  });
+  assert.deepEqual(tf2.calls, [['123', 300], ['124', 400], ['125', 500]]);
+  assert.deepEqual(sent, ['0/3', '1/3', '2/3']);
+  assert.deepEqual(used, [[1, 400], [2, 500], [3, 600]]);
+  assert.equal(result.used, 3); assert.equal(result.slots, 600); assert.equal(result.beforeSlots, 300);
+  assert.deepEqual(result.expanders, []);
+  assert.equal(tf2.listenerCount('itemRemoved'), 0);
+});
+
+test('a batch stops at the first problem and reports what was confirmed', async () => {
+  const failing = stocked(['123', '124', '125'], { failOn: '124' });
+  await assert.rejects(useExpanders(failing, batch(['123', '124', '125']), { pollMs: 2 }),
+    error => error.message === 'USE_UNCERTAIN' && error.used === 1 && error.slots === 400);
+  assert.deepEqual(failing.calls.map(([id]) => id), ['123', '124']);
+  const silent = stocked(['123', '124']);
+  silent.useItem = function (id) { this.calls.push(id); };
+  await assert.rejects(useExpanders(silent, batch(['123', '124']), { pollMs: 2, timeoutMs: 20 }),
+    error => error.message === 'USE_UNCERTAIN' && error.used === 0 && error.slots === 300);
+  assert.deepEqual(silent.calls, ['123']);
+  assert.equal(silent.listenerCount('itemRemoved'), 0);
+});
+
+test('invalid, stale, and over-capacity batches never send useItem', async () => {
+  const many = Array.from({ length: 41 }, (_, index) => String(index + 1));
+  for (const [ids, request, error] of [
+    [['123'], batch(['123', '123']), 'ITEM_UNAVAILABLE'],
+    [['123'], batch(['123', '999']), 'ITEM_UNAVAILABLE'],
+    [['123'], batch(['123', '456']), 'ITEM_UNAVAILABLE'],
+    [['123'], batch('123'), 'ITEM_UNAVAILABLE'],
+    [['123'], batch([]), 'ITEM_UNAVAILABLE'],
+    [many, batch(many), 'ITEM_UNAVAILABLE'],
+    [['123'], batch(['123'], 400), 'BACKPACK_CHANGED'],
+    [['123', '124'], { ...batch(['123', '124'], 3900), slots: 3900 }, 'MAX_CAPACITY'],
+    [['123'], { ...batch(['123'], 4000), slots: 4000 }, 'MAX_CAPACITY']
+  ]) {
+    const tf2 = stocked(ids, { slots: request.slots ?? 300 });
+    await assert.rejects(useExpanders(tf2, request), new RegExp(error));
+    assert.deepEqual(tf2.calls, []);
+  }
+});
+
+test('a partial last expander is allowed when it still adds capacity', async () => {
+  const tf2 = stocked(['123'], { slots: 3950 });
+  const result = await useExpanders(tf2, batch(['123'], 3950), { pollMs: 2 });
+  assert.equal(result.used, 1);
+  assert.deepEqual(tf2.calls, [['123', 3950]]);
 });

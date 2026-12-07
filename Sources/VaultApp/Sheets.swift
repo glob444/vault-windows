@@ -102,10 +102,16 @@ struct ExportSheet: View {
                 Button("Clear") { fields = [] }
             }.buttonStyle(.link).font(.ui(11))
             HStack(spacing: 8) {
-                Button("Login details") { fields = [.login, .password, .steamID] }
-                Button("Steam details") { fields = [.tradeURL, .apiKey, .profileURL, .walletCodes, .gameKeys] }
+                Button("Login") { fields = [.login, .password, .steamID] }
+                    .help("Login, password and SteamID64")
+                Button("Bot setup") { fields = [.login, .password, .steamID, .tradeURL, .apiKey, .profileURL, .sharedSecret, .identitySecret, .backpackAPIKey, .backpackAccessToken] }
+                    .help("Login details, trade URL, API and profile links, Guard secrets and backpack.tf credentials")
+                Button("Steam details") { fields = [.tradeURL, .apiKey, .profileURL, .backpackAPIKey, .backpackAccessToken, .walletCodes, .gameKeys] }
+                    .help("Trade URL, API keys, profile URL, backpack.tf credentials, wallet codes and game keys")
                 Button("Steam Guard") { fields = [.login, .sharedSecret, .identitySecret, .revocationCode, .deviceID] }
-                Button("maFiles only") { fields = [.maFile] }
+                    .help("Login, Guard secrets, revocation code and device ID")
+                Button("maFiles") { fields = [.maFile] }
+                    .help("Only each account’s maFile")
             }.controlSize(.small)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
                 ForEach(QuickExportField.allCases) { field in
@@ -204,33 +210,74 @@ struct GroupsSheet: View {
             Text("Groups").font(.ui(15, .semibold))
             Text("Accounts in a group with engine access can be used by the Manager. Other groups stay private to Vault.")
                 .font(.ui(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                ForEach($groups) { $g in
-                    HStack(spacing: 10) {
-                        ColorPicker("", selection: Binding(get: { Color(hex: g.colorHex) }, set: { g.colorHex = $0.hexString }), supportsOpacity: false)
-                            .labelsHidden().frame(width: 28)
-                        TextField("Name", text: $g.name).textFieldStyle(.roundedBorder)
-                        Toggle("Engine access", isOn: $g.grantsEngineAccess).font(.ui(11))
-                        Text("\(model.accounts.filter { $0.groupID == g.id }.count)").font(.ui(11)).foregroundStyle(.secondary).frame(width: 20)
-                        Button { groups.removeAll { $0.id == g.id } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-            Button { groups.append(VaultCore.Group(name: "New group", colorHex: "#8E8E93")) } label: { Label("New group", systemImage: "plus") }
-                .buttonStyle(.link).font(.ui(12))
+            GroupRowsEditor(groups: $groups)
             HStack {
                 Text("Removing a group leaves its accounts ungrouped.").font(.ui(11)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { model.updateGroups(groups.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }); dismiss() }
+                Button("Save") { model.updateGroups(GroupRowsEditor.cleaned(groups)); dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
         .frame(width: 460)
         .onAppear { groups = model.groups }
+    }
+}
+
+/// Group rows shared by the Groups sheet and the Groups tab. Edits stay in the caller's draft until it saves.
+struct GroupRowsEditor: View {
+    @EnvironmentObject var model: VaultModel
+    @Binding var groups: [VaultCore.Group]
+    @State private var dragging: UUID?
+
+    static func cleaned(_ groups: [VaultCore.Group]) -> [VaultCore.Group] {
+        groups.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 0) {
+                ForEach($groups) { $g in
+                    HStack(spacing: 10) {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.ui(11, .semibold)).foregroundStyle(.tertiary)
+                            .frame(width: 14, height: 22)
+                            .contentShape(Rectangle())
+                            .onDrag {
+                                dragging = g.id
+                                return SidebarDrag.markerProvider()
+                            }
+                            .help("Drag to reorder")
+                            .accessibilityLabel("Reorder \(g.name)")
+                        ColorPicker("", selection: Binding(get: { Color(hex: g.colorHex) }, set: { g.colorHex = $0.hexString }), supportsOpacity: false)
+                            .labelsHidden().frame(width: 28)
+                        Menu {
+                            GroupLogoMenuItems(current: g.logoSVG) { g.logoSVG = $0 }
+                        } label: {
+                            Text("Logo")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Show a logo instead of the color dot in the sidebar")
+                        GroupLogoView(group: g, size: 18)
+                        TextField("Name", text: $g.name).textFieldStyle(.roundedBorder)
+                        Toggle("Engine access", isOn: $g.grantsEngineAccess).font(.ui(11))
+                            .help("The Manager can use accounts in this group")
+                        Text("\(model.accounts.filter { $0.groupID == g.id }.count)").font(.ui(11)).foregroundStyle(.secondary).frame(width: 20)
+                            .help("Accounts in this group")
+                        Button { groups.removeAll { $0.id == g.id } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .accessibilityLabel("Remove group")
+                            .help("Remove group. Its accounts become ungrouped.")
+                    }
+                    .padding(.vertical, 4)
+                    .onDrop(of: [SidebarDrag.type], delegate: GroupDraftDropDelegate(id: g.id, groups: $groups, dragging: $dragging))
+                }
+            }
+            Button { groups.append(VaultCore.Group(name: "New group", colorHex: "#8E8E93")) } label: { Label("New group", systemImage: "plus") }
+                .buttonStyle(.link).font(.ui(12))
+        }
     }
 }
 

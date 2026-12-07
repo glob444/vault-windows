@@ -18,7 +18,7 @@ struct vault_browser_proxy {
     atomic_bool cancelled;
     int listener;
     unsigned short port;
-    char *endpoint, *username, *password, *ca, *allowed_hosts;
+    char *endpoint, *username, *password, *ca, *allowed_hosts, *blocked_hosts;
     pthread_t thread;
     pthread_mutex_t mutex;
     pthread_cond_t drained;
@@ -95,13 +95,8 @@ static bool valid_rules(const char *rules) {
     }
     return true;
 }
-static bool host_allowed(vault_browser_proxy *proxy, unsigned char address_type, const char *host) {
-    if (!proxy->allowed_hosts) return true;
-    // An IP address provides no hostname against which to authorize the request.
-    char normalized[254];
-    if (address_type != 3 || !normalize_host(host, strlen(host), normalized)) return false;
+static bool matches_rules(const char *rule, const char *normalized) {
     size_t host_length = strlen(normalized);
-    const char *rule = proxy->allowed_hosts;
     while (*rule) {
         const char *end = strchr(rule, '\n');
         size_t length = end ? (size_t)(end - rule) : strlen(rule);
@@ -118,6 +113,16 @@ static bool host_allowed(vault_browser_proxy *proxy, unsigned char address_type,
         rule = end + 1;
     }
     return false;
+}
+static bool host_allowed(vault_browser_proxy *proxy, unsigned char address_type, const char *host) {
+    char normalized[254];
+    bool named = address_type == 3 && normalize_host(host, strlen(host), normalized);
+    // Blocked names lose even on an unrestricted relay. Other destinations keep
+    // the relay's usual policy.
+    if (named && proxy->blocked_hosts && matches_rules(proxy->blocked_hosts, normalized)) return false;
+    if (!proxy->allowed_hosts) return true;
+    // An IP address provides no hostname against which to authorize the request.
+    return named && matches_rules(proxy->allowed_hosts, normalized);
 }
 static bool destination(proxy_client *client, char *url, size_t capacity) {
     unsigned char head[4], bytes[256];
@@ -292,11 +297,16 @@ static void *accept_clients(void *context) {
 static void erase(char *value) { if (value) { wipe(value, strlen(value)); free(value); } }
 vault_browser_proxy *vault_browser_proxy_create(const char *endpoint, const char *username, const char *password, const char *ca) {
     if (!endpoint || !*endpoint) return NULL;
-    return vault_browser_proxy_create_with_allowed_hosts(endpoint, username, password, ca, NULL);
+    return vault_browser_proxy_create_with_host_rules(endpoint, username, password, ca, NULL, NULL);
 }
 vault_browser_proxy *vault_browser_proxy_create_with_allowed_hosts(const char *endpoint, const char *username,
     const char *password, const char *ca, const char *allowed_hosts) {
-    if (!valid_rules(allowed_hosts)) return NULL;
+    return vault_browser_proxy_create_with_host_rules(endpoint, username, password, ca, allowed_hosts, NULL);
+}
+vault_browser_proxy *vault_browser_proxy_create_with_host_rules(const char *endpoint, const char *username,
+    const char *password, const char *ca, const char *allowed_hosts, const char *blocked_hosts) {
+    // An empty block list would read as "nothing blocked"; callers pass NULL for that.
+    if (!valid_rules(allowed_hosts) || (blocked_hosts && (!*blocked_hosts || !valid_rules(blocked_hosts)))) return NULL;
     pthread_once(&init_once, initialize_proxy);
     if (curl_ready != CURLE_OK || !endpoint || (!*endpoint && !allowed_hosts) ||
         (*endpoint && strncmp(endpoint, "http://", 7) && strncmp(endpoint, "https://", 8) && strncmp(endpoint, "socks5h://", 10))) return NULL;
@@ -307,8 +317,9 @@ vault_browser_proxy *vault_browser_proxy_create_with_allowed_hosts(const char *e
     proxy->endpoint = strdup(endpoint); proxy->username = strdup(username ?: ""); proxy->password = strdup(password ?: "");
     proxy->ca = ca ? strdup(ca) : NULL;
     proxy->allowed_hosts = allowed_hosts ? strdup(allowed_hosts) : NULL;
+    proxy->blocked_hosts = blocked_hosts ? strdup(blocked_hosts) : NULL;
     if (!proxy->endpoint || !proxy->username || !proxy->password || (ca && !proxy->ca) ||
-        (allowed_hosts && !proxy->allowed_hosts)) goto failed;
+        (allowed_hosts && !proxy->allowed_hosts) || (blocked_hosts && !proxy->blocked_hosts)) goto failed;
     proxy->listener = socket(AF_INET, SOCK_STREAM, 0);
     if (proxy->listener < 0) goto failed;
     fcntl(proxy->listener, F_SETFD, FD_CLOEXEC);
@@ -321,7 +332,7 @@ vault_browser_proxy *vault_browser_proxy_create_with_allowed_hosts(const char *e
     return proxy;
 failed:
     if (proxy->listener >= 0) close(proxy->listener);
-    erase(proxy->endpoint); erase(proxy->username); erase(proxy->password); erase(proxy->ca); erase(proxy->allowed_hosts);
+    erase(proxy->endpoint); erase(proxy->username); erase(proxy->password); erase(proxy->ca); erase(proxy->allowed_hosts); erase(proxy->blocked_hosts);
     pthread_mutex_destroy(&proxy->mutex); pthread_cond_destroy(&proxy->drained); free(proxy); return NULL;
 }
 unsigned short vault_browser_proxy_port(vault_browser_proxy *proxy) { return proxy->port; }
@@ -353,6 +364,6 @@ void vault_browser_proxy_free(vault_browser_proxy *proxy) {
     while (proxy->count) pthread_cond_wait(&proxy->drained, &proxy->mutex);
     pthread_mutex_unlock(&proxy->mutex);
     if (proxy->listener >= 0) close(proxy->listener);
-    erase(proxy->endpoint); erase(proxy->username); erase(proxy->password); erase(proxy->ca); erase(proxy->allowed_hosts);
+    erase(proxy->endpoint); erase(proxy->username); erase(proxy->password); erase(proxy->ca); erase(proxy->allowed_hosts); erase(proxy->blocked_hosts);
     pthread_mutex_destroy(&proxy->mutex); pthread_cond_destroy(&proxy->drained); free(proxy);
 }

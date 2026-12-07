@@ -20,8 +20,9 @@
     if (detail === 'apiKey') {
       const values = [...document.querySelectorAll('#bodyContents_ex p, #bodyContents p, #mainContents p')]
         // Support key-only paragraphs and key/domain blocks separated by <br>,
-        // whose textContent can join the labels without whitespace.
-        .map(element => /^\s*Key:\s*([a-f0-9]{32})(?:\s*$|\s*Domain Name:)/i.exec(element.textContent)?.[1]).filter(Boolean);
+        // whose textContent can join the labels without whitespace. Labels may
+        // be localized, so match any short label before the 32-hex key.
+        .map(element => /^\s*[^:\n]{1,30}[:\uFF1A]\s*([a-f0-9]{32})(?:\s*$|\s*[^:\n]{1,40}[:\uFF1A])/i.exec(element.textContent)?.[1]).filter(Boolean);
       return values.length === 1 ? values[0] : null;
     }
     if (detail === 'tradeURL') {

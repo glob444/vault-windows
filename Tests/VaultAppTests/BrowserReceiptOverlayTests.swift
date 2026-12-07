@@ -63,4 +63,23 @@ final class BrowserReceiptOverlayTests: XCTestCase {
         let offscreen = BrowserReceiptOverlay.placement(browser: NSRect(x: 2000, y: 0, width: 800, height: 600), visible: display, size: frame.size)
         XCTAssertTrue(offscreen.isEmpty)
     }
+    @MainActor
+    func testReceiptHidesWhileAFileDialogIsTheFrontBrowserWindow() {
+        // Bounds measured on macOS 26: an open panel shown as a sheet, and the
+        // file-panel service's twin window with the same bounds.
+        let browser = CGRect(x: 0, y: 33, width: 1470, height: 851)
+        let dialog = CGRect(x: 295, y: 234, width: 880, height: 448)
+        let idleService = CGRect(x: 0, y: 456, width: 500, height: 500)
+        XCTAssertNil(BrowserReceiptOverlay.hostWindow(windows: [dialog, browser], filePanels: [idleService, dialog]))
+        // Once the dialog closes the browser window hosts the receipt again,
+        // even if the service keeps its window around.
+        XCTAssertEqual(BrowserReceiptOverlay.hostWindow(windows: [browser], filePanels: [idleService, dialog]), browser)
+        // A popup window is a real browser window, also when it sits centred
+        // over a full-width window: it has no twin, so it hosts the receipt.
+        let popup = CGRect(x: 485, y: 208, width: 500, height: 500)
+        XCTAssertEqual(BrowserReceiptOverlay.hostWindow(windows: [popup, browser], filePanels: [idleService]), popup)
+        // Another app's file dialog elsewhere on screen changes nothing.
+        XCTAssertEqual(BrowserReceiptOverlay.hostWindow(windows: [browser], filePanels: [CGRect(x: 300, y: 140, width: 880, height: 448)]), browser)
+        XCTAssertNil(BrowserReceiptOverlay.hostWindow(windows: [], filePanels: []))
+    }
 }

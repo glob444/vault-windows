@@ -5,17 +5,18 @@ import VaultCore
 
 @MainActor final class AccountBrowserService {
     private weak var model: VaultModel?
-    private let server = BrowserHTTPServer()
+    let server = BrowserHTTPServer()
     let nativeServer = BrowserNativeServer()
     let credentialGrants = BrowserCredentialGrants()
     let launchGrants = BrowserCredentialGrants()
     let automaticFillGrants = BrowserCredentialGrants()
     let registrationGrants = BrowserCredentialGrants()
     private var activeRegistrations: Set<UUID> = []
-    private var captureTokens: BrowserCaptureTokens?
+    var captureTokens: BrowserCaptureTokens?
     private let support: URL
     private var executables: [UUID: URL] = [:]
     private var installedExtension: URL?
+    private var installedBrand: URL?
     private var proxies: [UUID: BrowserProxy] = [:]
     private var opening: Set<UUID> = []
     let receiptOverlay = BrowserReceiptOverlay()
@@ -108,7 +109,10 @@ import VaultCore
         for process in try AccountBrowser.processes() {
             for argument in process.arguments where argument.hasPrefix(prefix) {
                 let suffix = String(argument.dropFirst(prefix.count))
-                guard let id = UUID(uuidString: suffix), try previous.route(for: id) != settings.route(for: id) else { continue }
+                guard let id = UUID(uuidString: suffix) else { continue }
+                // A route that cannot be resolved (no proxy port of its own) counts as changed.
+                let before = Result { try previous.route(for: id) }, after = Result { try settings.route(for: id) }
+                if case .success(let old) = before, case .success(let new) = after, old == new { continue }
                 throw SteamWebError.steam("Close this account’s browser from Misc → Close account browser, then apply the network change. Reopen it to use the new route.")
             }
         }
@@ -132,6 +136,7 @@ import VaultCore
     func openPasswordManager(accountID: UUID) async { await openPage(accountID: accountID, action: nil) }
     private func openPage(accountID: UUID, action: BrowserAction?, page: URL? = nil, signup: Bool = false) async {
         guard let model, model.unlocked, let account = model.accounts.first(where: { $0.id == accountID }) else { return }
+        guard !account.archived else { model.errorMessage = "\(account.displayName) is archived. Restore it first."; return }
         if signup {
             guard account.steamRegistration?.pending == true, account.login.isEmpty, account.password.isEmpty,
                   account.steamID == nil, account.guardSecrets == nil, !account.archived else {
@@ -149,6 +154,10 @@ import VaultCore
         do {
             let endpoint = try model.browserProxy(for: accountID)
             let ext = try prepareExtension()
+            // Chrome for Testing is the only browser that takes extensions from the
+            // command line, and the only one that names itself just "Chromium".
+            let automaticExtension = executable.lastPathComponent == "Google Chrome for Testing"
+            let brand = automaticExtension ? try prepareBrand() : nil
             // Vault may have locked or the account may have changed while the listener started.
             guard model.unlocked, let current = model.accounts.first(where: { $0.id == accountID }), current.login == account.login,
                   current.steamID == account.steamID else { throw AssistError.unavailable }
@@ -162,7 +171,7 @@ import VaultCore
             if signup {
                 let port = try await server.start()
                 guard model.unlocked, model.accounts.first(where: { $0.id == accountID }) == current else { throw AssistError.unavailable }
-                let payload: [String: Any] = ["protocolVersion": 2, "purpose": "signup", "extensionId": extensionID,
+                let payload: [String: Any] = ["protocolVersion": 2, "purpose": "signup", "extensionId": extensionID, "brand": brand != nil,
                     "accountID": accountID.uuidString, "targetUrl": SteamRegistrationPolicy.url.absoluteString,
                     "launchToken": try launchGrants.issue(accountID: accountID, lifetime: 120),
                     "expiresAt": Date().timeIntervalSince1970 * 1000 + 120_000]
@@ -184,41 +193,42 @@ import VaultCore
                 let port = try await server.start()
                 guard model.unlocked, model.accounts.first(where: { $0.id == accountID }) == current else { throw AssistError.unavailable }
                 automaticFillGrants.revoke(accountID: accountID)
-                var payload: [String: Any] = ["protocolVersion": 2, "purpose": "login", "extensionId": extensionID,
+                var payload: [String: Any] = ["protocolVersion": 2, "purpose": "login", "extensionId": extensionID, "brand": brand != nil,
                     "accountID": accountID.uuidString, "accountName": current.login, "targetUrl": target.absoluteString,
                     "launchToken": try launchGrants.issue(accountID: accountID, lifetime: 120),
                     "expiresAt": Date().timeIntervalSince1970 * 1000 + 120_000]
                 // Autosave is always on whenever Vault can match the browser to this account.
                 if let steamID = current.steamID, BrowserPagePolicy.validSteamID(steamID) {
-                    let binding = AssistBinding(accountID: accountID, accountName: current.login, steamID: steamID, pageURL: target.absoluteString)
-                    guard let token = try captureTokens?.issue(binding) else { throw AssistError.unavailable }
                     payload.removeValue(forKey: "purpose")
-                    payload["steamid64"] = steamID
-                    payload["endpoint"] = "http://127.0.0.1:\(port)/api/browser/capture"
-                    payload["token"] = token
-                    payload["expiresAt"] = Date().timeIntervalSince1970 * 1000 + BrowserCaptureTokens.lifetime * 1000
-                    payload["selected"] = SteamDetail.allCases.map(\.rawValue)
+                    payload.merge(try captureGrant(for: current, steamID: steamID, target: target, port: port)) { _, new in new }
                 }
                 let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
                 var components = URLComponents(string: "http://127.0.0.1:\(port)/browser/capture")!
                 components.fragment = String(decoding: data, as: UTF8.self)
                 destination = components.url!
             }
-            let automaticExtension = executable.lastPathComponent == "Google Chrome for Testing"
             if let endpoint {
                 if proxies[accountID]?.endpoint != endpoint {
                     proxies.removeValue(forKey: accountID)?.stop()
-                    proxies[accountID] = try BrowserProxy(endpoint: endpoint)
+                    // A proxy is often paid by the gigabyte, and game art is most of a Steam page.
+                    proxies[accountID] = try BrowserProxy(endpoint: endpoint, blockedHosts: BrowserProxy.steamMediaHosts)
                 }
             } else { proxies.removeValue(forKey: accountID)?.stop() }
+            // A shared proxy's location was found when it was saved; no lookup for it here.
+            var locale: BrowserLocale?
+            if let endpoint {
+                // An account's own port gets a new exit IP every so often, so ask where it exits now.
+                locale = model.proxySettings.ownPort(for: accountID) != nil
+                    ? await model.proxyLocations.currentLocale(for: endpoint) : await model.proxyLocations.locale(for: endpoint)
+            }
             let args = AccountBrowser.arguments(profile: profile, extensionDirectory: automaticExtension ? ext : nil,
-                                                url: destination, proxyPort: proxies[accountID]?.port, bridgePort: server.port)
+                                                url: destination, proxyPort: proxies[accountID]?.port, bridgePort: server.port, locale: locale, brandExtension: brand)
             // An existing Chrome process ignores new flags. Reopen only this
             // profile after a lock/restart or route change; its saved tabs survive.
             let running = try AccountBrowser.processes().filter { $0.arguments.first == executable.path && $0.arguments.contains("--user-data-dir=\(profile.path)") }
             if running.contains(where: { !AccountBrowser.matchesNetwork(arguments: $0.arguments, expected: args) }) {
                 for process in running where AccountBrowser.processArguments(pid: process.pid) == process.arguments {
-                    guard Darwin.kill(process.pid, SIGTERM) == 0 || errno == ESRCH else { throw AssistError.unavailable }
+                    guard Darwin.kill(process.pid, AccountBrowser.closeSignal) == 0 || errno == ESRCH else { throw AssistError.unavailable }
                 }
                 for _ in 0..<80 {
                     if !running.contains(where: { AccountBrowser.processArguments(pid: $0.pid) == $0.arguments }) { break }
@@ -230,16 +240,24 @@ import VaultCore
             }
             guard model.unlocked, try model.browserProxy(for: accountID) == endpoint,
                   model.accounts.first(where: { $0.id == accountID }) == current else { throw ProxyError.changed }
-            try AccountBrowser.launch(executable: executable, arguments: args)
+            // Chrome rewrites Preferences while it runs, so only edit a closed profile.
+            if running.isEmpty || !running.contains(where: { AccountBrowser.matchesNetwork(arguments: $0.arguments, expected: args) }) {
+                try BrowserLocale.applyPreferences(profile: profile, locale: locale, pinExtension: automaticExtension ? extensionID : nil)
+            }
+            try AccountBrowser.launch(executable: executable, arguments: args, environment: locale?.environment ?? [:])
             executables[accountID] = executable
             model.browserRunning.insert(accountID)
-            model.statusMessage = signup ? "Complete Steam signup in Chrome. Vault saves the email, country, login and password as you enter them." : "Opened \(action?.title ?? "Chrome passwords") for \(current.displayName)" + (endpoint == nil ? "" : " through the saved proxy")
+            let opened = signup ? "Complete Steam signup in Chrome. Vault saves the email, country, login and password as you enter them." : "Opened \(action?.title ?? "Chrome passwords") for \(current.displayName)" + (endpoint == nil ? "" : " through the saved proxy")
+            model.statusMessage = opened + (locale.map { " · \($0.countryName) time and language" } ?? "")
+                + (endpoint != nil && locale == nil ? " · Vault is still finding where this proxy exits, so Chrome uses this Mac’s time and language this time" : "")
         } catch {
             proxies.removeValue(forKey: accountID)?.stop()
             revoke(accountID: accountID)
             model.errorMessage = error.localizedDescription
         }
     }
+    /// Finds where the proxy exits, through the account's own relay. Falls back
+    /// to the last country seen for this route when the lookup fails.
     func close(accountID: UUID) {
         revoke(accountID: accountID)
         proxies.removeValue(forKey: accountID)?.stop()
@@ -286,6 +304,30 @@ import VaultCore
         installedExtension = destination
         server.handler = { [weak self] request in self?.handle(request) ?? .json(["error": "Vault unavailable"], status: 403) }
         return destination
+    }
+    /// Copies the extension that makes Chrome for Testing report the Google
+    /// Chrome brand. It has no access to Vault and holds no account data.
+    private func prepareBrand() throws -> URL {
+        if let installedBrand { return installedBrand }
+        guard let source = Bundle.main.resourceURL?.appendingPathComponent("BrowserBrand"),
+              let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: source.appendingPathComponent("manifest.json"))) as? [String: Any],
+              let worker = (manifest["background"] as? [String: Any])?["service_worker"] as? String,
+              worker.range(of: "^background(?:-[a-f0-9]+)?\\.js$", options: .regularExpression) != nil else { throw AssistError.unavailable }
+        let destination = support.appendingPathComponent("BrowserBrand", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for file in [worker, "brand.js", "manifest.json"] {
+            try Data(contentsOf: source.appendingPathComponent(file)).write(to: destination.appendingPathComponent(file), options: .atomic)
+        }
+        installedBrand = destination
+        return destination
+    }
+    /// The write-only grant that lets this account's browser save the details it shows.
+    private func captureGrant(for account: Account, steamID: String, target: URL, port: UInt16) throws -> [String: Any] {
+        let binding = AssistBinding(accountID: account.id, accountName: account.login, steamID: steamID, pageURL: target.absoluteString)
+        guard let token = try captureTokens?.issue(binding) else { throw AssistError.unavailable }
+        return ["steamid64": steamID, "endpoint": "http://127.0.0.1:\(port)/api/browser/capture", "token": token,
+                "expiresAt": Date().timeIntervalSince1970 * 1000 + BrowserCaptureTokens.lifetime * 1000,
+                "selected": SteamDetail.allCases.map(\.rawValue)]
     }
     private func installNativeHost(profile: URL, socketPath: String, accountID: UUID, signup: Bool = false) throws {
         guard let source = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("VaultBrowserBridge"),
@@ -436,7 +478,18 @@ import VaultCore
                 } else if action == "signupComplete" {
                     guard let steamID else { throw AssistError.denied }
                     try model.finishSteamRegistration(accountID: id, observedName: observedName, steamID: steamID)
-                    return BrowserHTTPResponse.json(["ok": true, "complete": true]).body
+                    var reply: [String: Any] = ["ok": true, "complete": true]
+                    // Saving the new login revoked every grant of this browser. Give it the
+                    // capture grant a reopen from Vault would, so a details page opened right
+                    // after signup is saved too. The signup itself is saved either way.
+                    let target = BrowserAction.steam.url
+                    if let created = model.accounts.first(where: { $0.id == id }), let steamID = created.steamID, let port = server.port,
+                       var capture = try? captureGrant(for: created, steamID: steamID, target: target, port: port) {
+                        capture["accountID"] = id.uuidString; capture["accountName"] = created.login
+                        capture["targetUrl"] = target.absoluteString
+                        reply["capture"] = capture
+                    }
+                    return BrowserHTTPResponse.json(reply).body
                 } else if action != "signupContext" { throw AssistError.denied }
             }
         }
@@ -467,7 +520,7 @@ import VaultCore
         let status: BrowserCaptureStatus?
         let redemptionConfirmed: Bool?
     }
-    private func handleCapture(_ request: BrowserHTTPRequest) -> BrowserHTTPResponse {
+    func handleCapture(_ request: BrowserHTTPRequest) -> BrowserHTTPResponse {
         guard let captureTokens, request.headers["origin"] == captureTokens.extensionOrigin else {
             return .json(["error": "Rejected"], status: 403)
         }
@@ -513,12 +566,14 @@ import VaultCore
     const target=new URL(payload.targetUrl);const passwords=payload.purpose==='passwords'&&target.href==='chrome://password-manager/passwords';const backpack=['https://backpack.tf','https://next.backpack.tf'].includes(target.origin)&&/^\/account\/api-access\/?$/.test(target.pathname)&&!target.search&&!target.hash;if((!passwords&&!backpack&&!['https://steamcommunity.com','https://store.steampowered.com'].includes(target.origin))||target.username||target.password)throw Error('Invalid destination');if(passwords){status.textContent='Opening Chrome Password Manager…';button.textContent='Open Chrome and enter chrome://password-manager/passwords';}
     const fail=()=>{if(passwords){status.textContent='The Vault extension is not ready. Enter chrome://password-manager/passwords in this tab’s address bar to open Chrome’s password manager. Restart the account browser after updating the extension.';button.hidden=true;return;}status.textContent='The Vault extension is not ready. Close the account browser and reopen it from Vault after updating. Use Chrome for Testing for automatic setup, or load Vault’s extension from chrome://extensions in this account profile, then reopen the browser from Vault.';button.hidden=payload.purpose==='signup';button.onclick=()=>location.replace(target.href)};
     const deadline=Math.min(payload.expiresAt,Date.now()+12000);
+    const branded=()=>!payload.brand||!navigator.userAgentData||navigator.userAgentData.brands.some(entry=>entry.brand==='Google Chrome');
+    const go=()=>{const until=Date.now()+3000;const wait=()=>{if(branded()||Date.now()>=until)location.replace(target.href);else setTimeout(wait,25)};wait()};
     let loginReady=false;
     const attempt=()=>{if(Date.now()>=deadline){fail();return;}if(!globalThis.chrome?.runtime?.sendMessage){setTimeout(attempt,250);return;}
-    if(payload.purpose==='signup'){chrome.runtime.sendMessage(payload.extensionId,{type:'VAULT_PREPARE_SIGNUP',...payload},response=>{if(!chrome.runtime.lastError&&response?.ok){location.replace(target.href);return;}setTimeout(attempt,250)});return;}
+    if(payload.purpose==='signup'){chrome.runtime.sendMessage(payload.extensionId,{type:'VAULT_PREPARE_SIGNUP',...payload},response=>{if(!chrome.runtime.lastError&&response?.ok){go();return;}setTimeout(attempt,250)});return;}
     if(payload.launchToken&&!loginReady){chrome.runtime.sendMessage(payload.extensionId,{type:'VAULT_PREPARE_LOGIN',...payload},response=>{if(!chrome.runtime.lastError&&response?.ok)loginReady=true;setTimeout(attempt,loginReady?0:250)});return;}
-    if(payload.purpose==='login'){if(loginReady)location.replace(target.href);else fail();return;}
-    chrome.runtime.sendMessage(payload.extensionId,{type:passwords?'VAULT_OPEN_PASSWORDS':'VAULT_PREPARE',...payload},response=>{if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2){setTimeout(attempt,250);return;}if(!passwords)location.replace(target.href)});};attempt();
+    if(payload.purpose==='login'){if(loginReady)go();else fail();return;}
+    chrome.runtime.sendMessage(payload.extensionId,{type:passwords?'VAULT_OPEN_PASSWORDS':'VAULT_PREPARE',...payload},response=>{if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2){setTimeout(attempt,250);return;}if(!passwords)go()});};attempt();
     }catch{status.textContent='This launch has expired. Reopen the account browser from Vault.'}})();</script></body></html>
     """#
 }

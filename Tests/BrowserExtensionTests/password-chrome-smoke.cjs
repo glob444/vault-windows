@@ -28,7 +28,7 @@ const click=async(client,selector)=>{
 (async()=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vault-password-chrome-'));
   const socketDirectory=fs.mkdtempSync('/tmp/vault-native-');fs.chmodSync(socketDirectory,0o700);
-  const profile=path.join(directory,'profile'), extension=path.join(directory,'extension');
+  const profile=path.join(directory,'profile'), extension=path.join(directory,'extension'), brand=path.join(directory,'brand');
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'Resources/LoginAssist/manifest.json')));
   const id=crypto.createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest().subarray(0,16).toString('hex').replace(/[0-9a-f]/g,c=>String.fromCharCode(97+parseInt(c,16)));
   const hostDirectory=path.join(profile,'NativeMessagingHosts');fs.mkdirSync(hostDirectory,{recursive:true,mode:0o700});
@@ -78,7 +78,9 @@ const click=async(client,selector)=>{
     await new Promise(resolve=>server.listen(socketPath,resolve));
     await new Promise(resolve=>bootstrapServer.listen(0,'127.0.0.1',resolve));
     const packaged=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/LoginAssist'),extension],{encoding:'utf8'});assert.equal(packaged.status,0,packaged.stderr);
-    child=spawn(chrome,[`--user-data-dir=${profile}`,'--profile-directory=Default','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--remote-debugging-port=0',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'about:blank'],{stdio:'ignore'});
+    // The brand extension is loaded too, as in the app, to show the two work together.
+    const branded=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/BrowserBrand'),brand,'brand.js'],{encoding:'utf8'});assert.equal(branded.status,0,branded.stderr);
+    child=spawn(chrome,[`--user-data-dir=${profile}`,'--profile-directory=Default','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--remote-debugging-port=0',`--disable-extensions-except=${extension},${brand}`,`--load-extension=${extension},${brand}`,'--silent-debugger-extension-api','about:blank'],{stdio:'ignore'});
     const debug=path.join(profile,'DevToolsActivePort');await until(()=>fs.existsSync(debug));
     const [port,browserPath]=fs.readFileSync(debug,'utf8').trim().split('\n');
     const targets=async()=>(await (await fetch(`http://127.0.0.1:${port}/json/list`)).json());
@@ -95,7 +97,7 @@ const click=async(client,selector)=>{
     const navigate=async markup=>{html=markup;await page.send('Page.navigate',{url:'https://store.steampowered.com/login/'});await until(()=>evaluate(page,`document.body?.dataset.fixture==='ready'`));};
     const autoNavigate=async markup=>{
       html=markup;launchToken=crypto.randomBytes(32).toString('base64');
-      const payload={protocolVersion:2,purpose:'login',extensionId:id,accountID:account.accountID,accountName:account.accountName,
+      const payload={protocolVersion:2,purpose:'login',brand:true,extensionId:id,accountID:account.accountID,accountName:account.accountName,
         launchToken,targetUrl:'https://store.steampowered.com/account/redeemwalletcode',expiresAt:Date.now()+120000};
       await page.send('Page.navigate',{url:`http://127.0.0.1:${bootstrapServer.address().port}/browser/capture#${encodeURIComponent(JSON.stringify(payload))}`});
       await until(()=>evaluate(page,`document.body?.dataset.fixture==='ready'`));
@@ -158,6 +160,16 @@ const click=async(client,selector)=>{
     await evaluate(worker,'refreshAutofillOverlay()');
     await until(()=>overlayResult?.success===true);
     assert.equal(await evaluate(page,"[...document.querySelectorAll('input')].map(x=>x.value).join('')"),'7MQGM');
+    // Steam localizes the label when the browser language follows the proxy.
+    for (const label of ['Konto:', 'Compte :', 'Аккаунт:']) {
+      await navigate(`<meta charset="utf-8"><body data-fixture="ready"><h2>${label} <strong>vault_fixture</strong></h2><div>${'<input maxlength=1>'.repeat(5)}</div></body>`);
+      await openPopup();await click(popup,'#fill-guard');
+      await until(async()=>/Current Guard code filled|Could not|Couldn’t|must show|Choose|changed|Unlock/.test(await popupStatus()));
+      assert.equal(await popupStatus(),'Current Guard code filled.',label);
+      assert.equal(await evaluate(page,"[...document.querySelectorAll('input')].map(x=>x.value).join('')"),'7MQGM',label);await closePopup();
+    }
+    await navigate(`<body data-fixture="ready"><h2>Konto: different_account</h2><div>${'<input maxlength=1>'.repeat(5)}</div></body>`);
+    await openPopup();assert.match(await popupStatus(),/another account/);await closePopup();
     const count=calls.filter(x=>x==='guardCode').length;
     await navigate(`<body data-fixture="ready"><h2>Account: different_account</h2><div>${'<input maxlength=1>'.repeat(5)}</div></body>`);
     await openPopup();assert.match(await popupStatus(),/another account/);

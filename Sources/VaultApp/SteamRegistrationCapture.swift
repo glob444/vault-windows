@@ -8,7 +8,7 @@ extension VaultModel {
         var account = Account(displayName: "New Steam account", login: "", groupID: filterGroupID)
         account.steamRegistration = SteamRegistration()
         guard add(account) else { return nil }
-        searchText = ""; archivedFilter = false; deletedFilter = false; showDetails = true
+        searchText = ""; archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; showDetails = true
         return account.id
     }
 
@@ -30,24 +30,29 @@ extension VaultModel {
     func finishSteamRegistration(accountID: UUID, observedName: String? = nil, steamID: String? = nil) throws {
         guard unlocked, flushHistory(for: accountID), var doc = document,
               let index = doc.accounts.firstIndex(where: { $0.id == accountID }), !doc.accounts[index].archived,
-              var draft = doc.accounts[index].steamRegistration, draft.pending,
-              BrowserPagePolicy.validAccountName(draft.login), !draft.password.isEmpty else { throw AssistError.denied }
+              var draft = doc.accounts[index].steamRegistration, draft.pending else { throw AssistError.denied }
+        let previous = doc.accounts[index]
+        let (login, password) = previous.signupCredentials
+        guard BrowserPagePolicy.validAccountName(login), !password.isEmpty else { throw AssistError.denied }
         let verified = steamID != nil
         if let steamID {
             guard draft.submitted, BrowserPagePolicy.validSteamID(steamID),
-                  observedName?.caseInsensitiveCompare(draft.login) == .orderedSame,
+                  observedName?.caseInsensitiveCompare(login) == .orderedSame,
                   !doc.accounts.contains(where: { $0.id != accountID && $0.steamID == steamID }) else { throw AssistError.denied }
         }
-        guard loginConflict(draft.login, excluding: accountID) == nil else {
+        guard loginConflict(login, excluding: accountID) == nil else {
             throw SteamWebError.steam("This login already exists in Vault. The signup draft was kept; existing accounts were not changed.")
         }
-        let previous = doc.accounts[index]
-        guard previous.login.isEmpty, previous.password.isEmpty, previous.steamID == nil, previous.guardSecrets == nil else {
+        // Account information may fill a blank the capture missed, but never
+        // silently replaces a different captured login or password.
+        guard previous.login.isEmpty || previous.login.caseInsensitiveCompare(login) == .orderedSame,
+              previous.password.isEmpty || previous.password == password,
+              previous.steamID == nil, previous.guardSecrets == nil else {
             throw SteamWebError.steam("This draft’s account information was edited. The captured details were kept for review.")
         }
         var account = previous
-        account.login = draft.login; account.password = draft.password; account.steamID = steamID
-        if account.displayName == "New Steam account" { account.displayName = draft.login }
+        account.login = login; account.password = password; account.steamID = steamID
+        if account.displayName == "New Steam account" { account.displayName = login }
         for (label, value) in [("Email", draft.email), ("Country of residence", draft.country), ("Parental email", draft.parentalEmail)] where !value.isEmpty {
             // Never overwrite a field the user has added while signup is open.
             if !account.fields.contains(where: { $0.label == label && $0.value == value }) {

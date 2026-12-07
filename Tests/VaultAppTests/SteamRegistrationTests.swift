@@ -1,6 +1,6 @@
 import XCTest
 import CryptoKit
-import VaultCore
+@testable import VaultCore
 @testable import VaultApp
 
 final class SteamRegistrationTests: XCTestCase {
@@ -58,6 +58,7 @@ final class SteamRegistrationTests: XCTestCase {
         complete["observedAccountName"] = "FRESH_FIXTURE"
         let finished = try await send(model, token, complete)
         XCTAssertEqual(finished["complete"] as? Bool, true)
+        XCTAssertNil(finished["capture"], "signup still completes when no capture grant can be issued")
         let account = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
         XCTAssertEqual(account.login, "fresh_fixture"); XCTAssertEqual(account.password, "fixture-password")
         XCTAssertEqual(account.steamID, "76561198000000001")
@@ -69,6 +70,70 @@ final class SteamRegistrationTests: XCTestCase {
         let replay = try await send(model, token, request)
         XCTAssertEqual(replay["ok"] as? Bool, false)
         XCTAssertFalse(AccountDiff.summary(from: draftAccount, to: account).contains("fixture-password"))
+    }
+
+    @MainActor
+    func testFinishedSignupGetsACaptureGrantForTheSameBrowser() async throws {
+        let (model, root, _) = try fixture()
+        defer { model.browser.lock(); try? FileManager.default.removeItem(at: root) }
+        let tokens = try BrowserCaptureTokens(extensionID: String(repeating: "a", count: 32))
+        model.browser.captureTokens = tokens
+        let port = try await model.browser.server.start()
+        let id = try XCTUnwrap(model.createSteamRegistrationDraft())
+        let token = try model.browser.registrationGrants.issue(accountID: id)
+        let launch = try model.browser.launchGrants.issue(accountID: id, lifetime: 120)
+        let armed = try await send(model, token, ["accountID": id.uuidString, "action": "prepareSignup", "launchToken": launch])
+        XCTAssertEqual(armed["ok"] as? Bool, true)
+        let saved = try await send(model, token, ["accountID": id.uuidString, "action": "signupCapture",
+            "pageURL": "https://store.steampowered.com/join/completesignup?creationid=fixture",
+            "registration": ["email": "fixture@example.test", "login": "fresh_fixture", "password": "fixture-password", "submitted": true]])
+        XCTAssertEqual(saved["ok"] as? Bool, true)
+        XCTAssertNil(saved["capture"], "no grant before Steam shows the new account signed in")
+        let steamID = "76561198000000001"
+        let finished = try await send(model, token, ["accountID": id.uuidString, "action": "signupComplete", "pageURL": "https://store.steampowered.com/",
+                                                      "observedSteamID": steamID, "observedAccountName": "FRESH_FIXTURE"])
+        XCTAssertEqual(finished["complete"] as? Bool, true)
+        let capture = try XCTUnwrap(finished["capture"] as? [String: Any])
+        XCTAssertEqual(Set(capture.keys), ["accountID", "accountName", "steamid64", "targetUrl", "endpoint", "token", "expiresAt", "selected"])
+        XCTAssertEqual(capture["accountID"] as? String, id.uuidString)
+        XCTAssertEqual(capture["accountName"] as? String, "fresh_fixture", "the login as Vault saved it, which later saves compare exactly")
+        XCTAssertEqual(capture["steamid64"] as? String, steamID)
+        XCTAssertEqual(capture["targetUrl"] as? String, BrowserAction.steam.url.absoluteString)
+        XCTAssertEqual(capture["endpoint"] as? String, "http://127.0.0.1:\(port)/api/browser/capture")
+        XCTAssertEqual(Set(capture["selected"] as? [String] ?? []), Set(SteamDetail.allCases.map(\.rawValue)))
+        let expires = try XCTUnwrap(capture["expiresAt"] as? Double) / 1000
+        XCTAssertGreaterThan(expires, Date().timeIntervalSince1970)
+        XCTAssertLessThanOrEqual(expires, Date().timeIntervalSince1970 + BrowserCaptureTokens.lifetime)
+        // The grant survives the revocation that saving the new login triggers, and is bound to this account only.
+        let grant = try XCTUnwrap(capture["token"] as? String)
+        let binding = AssistBinding(accountID: id, accountName: "fresh_fixture", steamID: steamID, pageURL: BrowserAction.steam.url.absoluteString)
+        XCTAssertNoThrow(try tokens.validate(grant, binding: binding, origin: tokens.extensionOrigin, observedSteamID: steamID,
+                                             page: BrowserAction.apiKey.url.absoluteString))
+        let other = AssistBinding(accountID: model.accounts[0].id, accountName: "existing", steamID: "76561198000000002", pageURL: binding.pageURL)
+        XCTAssertThrowsError(try tokens.validate(grant, binding: other, origin: tokens.extensionOrigin, observedSteamID: "76561198000000002",
+                                                 page: BrowserAction.apiKey.url.absoluteString))
+        // Vault's capture endpoint accepts a save from the API key page for the account it just created,
+        // sent exactly as the extension builds it from the grant.
+        let key = "0123456789ABCDEF0123456789ABCDEF"
+        func save(_ page: String, name: Any? = nil) throws -> (Int, [String: Any]) {
+            let body: [String: Any] = ["token": grant, "accountID": capture["accountID"]!, "accountName": name ?? capture["accountName"]!,
+                                       "steamid64": capture["steamid64"]!, "targetUrl": capture["targetUrl"]!, "pageUrl": page,
+                                       "detail": "apiKey", "observedSteamid64": steamID, "value": key, "redemptionConfirmed": false]
+            let response = model.browser.handleCapture(BrowserHTTPRequest(method: "POST", path: "/api/browser/capture",
+                headers: ["origin": tokens.extensionOrigin, "content-type": "application/json"], body: try JSONSerialization.data(withJSONObject: body)))
+            return (response.status, try JSONSerialization.jsonObject(with: response.body) as? [String: Any] ?? [:])
+        }
+        XCTAssertEqual(try save(BrowserAction.apiKey.url.absoluteString, name: "FRESH_FIXTURE").0, 403, "the login must match Vault's exactly")
+        XCTAssertEqual(try save("https://steamcommunity.com/").0, 403, "only a page that shows this detail may save it")
+        let stored = try save(BrowserAction.apiKey.url.absoluteString)
+        XCTAssertEqual(stored.0, 200); XCTAssertEqual(stored.1["ok"] as? Bool, true); XCTAssertEqual(stored.1["outcome"] as? String, "saved")
+        let created = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
+        XCTAssertEqual(created.fields.first(where: { SteamDetail.apiKey.matches($0) })?.value.uppercased(), key)
+        XCTAssertEqual(model.accounts[0].fields.count, 0, "the other account is untouched")
+        model.browser.revoke(accountID: id)
+        XCTAssertEqual(try save(BrowserAction.apiKey.url.absoluteString).0, 403)
+        XCTAssertThrowsError(try tokens.validate(grant, binding: binding, origin: tokens.extensionOrigin, observedSteamID: steamID,
+                                                 page: BrowserAction.apiKey.url.absoluteString))
     }
 
     @MainActor
@@ -113,6 +178,41 @@ final class SteamRegistrationTests: XCTestCase {
         model.update(account)
         XCTAssertThrowsError(try model.finishSteamRegistration(accountID: id))
         XCTAssertEqual(model.accounts.first(where: { $0.id == id })?.password, "manually-edited")
+    }
+
+    @MainActor
+    func testPasswordTypedIntoAccountFillsMissedCaptureForSteamGuardSetup() throws {
+        let (model, root, _) = try fixture()
+        defer { model.browser.lock(); try? FileManager.default.removeItem(at: root) }
+        let id = try XCTUnwrap(model.createSteamRegistrationDraft())
+        // Capture saved the login, then disconnected before the password was typed.
+        try model.captureSteamRegistration(accountID: id, input: .init(login: "fresh_fixture", email: "test@example.test"))
+        var account = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
+        XCTAssertEqual(account.signupCredentials.password, "")
+        account.login = "Fresh_Fixture"; account.password = "typed-by-hand"
+        model.update(account)
+        account = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
+        XCTAssertEqual(account.signupCredentials.login, "fresh_fixture")
+        XCTAssertEqual(account.signupCredentials.password, "typed-by-hand")
+        try model.finishSteamRegistration(accountID: id)
+        let finished = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
+        XCTAssertEqual(finished.login, "fresh_fixture"); XCTAssertEqual(finished.password, "typed-by-hand")
+        XCTAssertEqual(finished.steamRegistration?.pending, false); XCTAssertEqual(finished.steamRegistration?.verified, false)
+        XCTAssertEqual(finished.steamRegistration?.password, "")
+        XCTAssertEqual(model.accounts[0].password, "original")
+    }
+
+    @MainActor
+    func testDifferentLoginTypedIntoAccountStillBlocksFinishing() throws {
+        let (model, root, _) = try fixture()
+        defer { model.browser.lock(); try? FileManager.default.removeItem(at: root) }
+        let id = try XCTUnwrap(model.createSteamRegistrationDraft())
+        try model.captureSteamRegistration(accountID: id, input: .init(login: "fresh_fixture"))
+        var account = try XCTUnwrap(model.accounts.first(where: { $0.id == id }))
+        account.login = "other_fixture"; account.password = "typed-by-hand"
+        model.update(account)
+        XCTAssertThrowsError(try model.finishSteamRegistration(accountID: id))
+        XCTAssertEqual(model.accounts.first(where: { $0.id == id })?.steamRegistration?.pending, true)
     }
 
     func testDraftMergingBoundsAndExactSignupPages() throws {

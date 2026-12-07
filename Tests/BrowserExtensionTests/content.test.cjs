@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.resolve(__dirname, '../../Resources/LoginAssist/capture.js'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function fixture(pathname = '/dev/apikey') {
+function fixture(pathname = '/dev/apikey', label = 'Key: ') {
   const requests = [];
   const immutable = object => new Proxy(Object.freeze(object), { set() { throw Error('A read-only capture attempted a DOM write'); } });
   const value = '0123456789ABCDEF0123456789ABCDEF';
-  const paragraph = immutable({ textContent: 'Key: ' + value });
+  const paragraph = immutable({ textContent: label + value });
   const document = immutable({ visibilityState: 'visible', documentElement: immutable({}),
     createElement() { throw Error('Read-only capture must not create page elements'); },
     getElementById: () => null,
@@ -31,6 +31,12 @@ test('capture reads saved details without modifying the document or requesting c
   const f = fixture(); await flush();
   assert.deepEqual(f.requests.map(request => request.type), ['VAULT_CAPTURE_CONTEXT', 'VAULT_CAPTURE']);
   assert.equal(f.requests[1].value, f.value);
+});
+test('localized API key labels are captured', async () => {
+  for (const label of ['Schlüssel: ', 'Clé : ', 'Ключ: ', 'Anahtar: ']) {
+    const f = fixture('/dev/apikey', label); await flush();
+    assert.equal(f.requests[1]?.value, f.value, label);
+  }
 });
 test('login pages are untouched and do not request any capability', async () => {
   const f = fixture('/login/home/'); await flush();

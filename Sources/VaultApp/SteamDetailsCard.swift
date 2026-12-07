@@ -16,10 +16,7 @@ struct SteamDetailsCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Image(systemName: "star.fill").font(.system(size: 18)).foregroundStyle(.blue)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Quick links").font(.ui(13, .semibold))
-                        Text("Open in this account’s browser. Vault saves keys and codes it sees there.").font(.ui(10)).foregroundStyle(.secondary)
-                    }
+                    Text("Quick links").font(.ui(13, .semibold))
                     Spacer(minLength: 0)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -37,8 +34,6 @@ struct SteamDetailsCard: View {
                         .accessibilityLabel("Expander quantity")
                     }
                     pageButton("backpack.tf API key & access token", action: .backpackAPI)
-                    Text("On backpack.tf, open your account menu if capture hasn’t started. Its profile link lets Vault verify the account before saving.")
-                        .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.ui(11)).disabled(account.archived)
                 HStack(spacing: 8) {
@@ -53,8 +48,6 @@ struct SteamDetailsCard: View {
                 Toggle("Update existing values", isOn: setting(\.updateExisting))
                     .toggleStyle(.checkbox).font(.ui(11))
                     .help(options.updateExisting ? "Updates saved details when the page shows a new value." : "Fills missing details and keeps values you already saved.")
-                Text("Wallet codes and game keys are saved only after Steam confirms success. After unlocking Vault, reopen a page from here to reconnect.")
-                    .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let notice = model.browserCaptureNotices[accountID] {
                     Label(notice.message, systemImage: notice.successful ? "checkmark.circle.fill" : "info.circle")
                         .font(.ui(11)).foregroundStyle(notice.successful ? Color.green : Color.secondary)

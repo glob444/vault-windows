@@ -32,7 +32,8 @@ struct SteamRegistrationCard: View {
                     savedRow("Login", value: draft.login)
                     HStack {
                         Text("Password").frame(width: 88, alignment: .leading).foregroundStyle(.secondary)
-                        Text(draft.password.isEmpty ? "Waiting for entry" : showPassword ? draft.password : "••••••••")
+                        Text(draft.password.isEmpty ? (account.password.isEmpty ? "Waiting for entry" : "Using Account information password")
+                             : showPassword ? draft.password : "••••••••")
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         Button(showPassword ? "Hide" : "Show") { showPassword.toggle() }.disabled(draft.password.isEmpty)
                         Button("Copy") { model.copyText(draft.password) }.disabled(draft.password.isEmpty)
@@ -59,7 +60,7 @@ struct SteamRegistrationCard: View {
                     Button("Keep captured details as an account") {
                         do { try model.finishSteamRegistration(accountID: accountID) }
                         catch { model.errorMessage = error.localizedDescription }
-                    }.font(.ui(11)).disabled(draft.login.isEmpty || draft.password.isEmpty)
+                    }.font(.ui(11)).disabled(account.signupCredentials.login.isEmpty || account.signupCredentials.password.isEmpty)
                     Text("Keeping details ends capture without verifying Steam signup. Saved drafts remain available if you close Chrome or lock Vault.")
                         .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {

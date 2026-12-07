@@ -233,8 +233,30 @@ async function signupMessage(message, sender) {
       await chrome.action.setTitle({ tabId: sender.tab.id, title: result.ok ? 'Steam signup details saved in Vault' : 'Could not save signup details. Keep this tab open and reconnect from Vault.' });
     } catch {}
   }
-  if (result.complete) await chrome.storage.session.remove(SIGNUP_KEY);
+  if (result.complete) {
+    await chrome.storage.session.remove(SIGNUP_KEY);
+    // Vault now knows this account, so it may hand over the same write-only
+    // capture binding a reopen from Vault gives. It stays in the worker.
+    const capture = signupCaptureBinding(result.capture, pending.accountID, request);
+    if (capture) await write(capture);
+  }
   return { ok: result.ok === true, complete: result.complete === true };
+}
+function signupCaptureBinding(capture, accountID, request) {
+  try {
+    const endpoint = new URL(capture.endpoint);
+    if (capture.accountID !== accountID || capture.steamid64 !== request.observedSteamID ||
+        !/^[A-Za-z0-9_]{1,64}$/.test(capture.accountName) || capture.accountName.toLowerCase() !== request.observedAccountName.toLowerCase() ||
+        endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1' || !endpoint.port || endpoint.pathname !== '/api/browser/capture' ||
+        endpoint.search || endpoint.hash || endpoint.username || endpoint.password ||
+        !/^[A-Za-z0-9_-]{43}$/.test(capture.token) || !launchPage(capture.targetUrl) ||
+        !Number.isFinite(capture.expiresAt) || capture.expiresAt <= Date.now() || capture.expiresAt > Date.now() + 8 * 3600000 ||
+        !Array.isArray(capture.selected) || !capture.selected.length || capture.selected.length > DETAILS.length ||
+        !capture.selected.every(detail => DETAILS.includes(detail))) return null;
+    // Explicit fields, as for a launch from Vault.
+    return { accountID, accountName: capture.accountName, steamid64: capture.steamid64, targetUrl: capture.targetUrl,
+      endpoint: capture.endpoint, token: capture.token, expiresAt: capture.expiresAt, selected: capture.selected };
+  } catch { return null; }
 }
 async function activeTab() { return (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]; }
 async function prepareLaunch(message, sender) {

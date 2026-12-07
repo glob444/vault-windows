@@ -120,6 +120,66 @@ final class BrowserProxyAllowListTests: XCTestCase {
         }
     }
 
+    func testBlockedHostsAreRefusedOnAnUnrestrictedRelayWithoutReachingUpstream() throws {
+        let fixture = try ProxyFixture()
+        let relay = try BrowserProxy(endpoint: fixture.endpoint("http"), blockedHosts: BrowserProxy.steamMediaHosts)
+        defer { relay.stop() }
+        XCTAssertEqual(relay.blockedHosts.count, 8)
+        relay.enableDestinationAudit()
+        for host in BrowserProxy.steamMediaHosts + ["SHARED.AKAMAI.STEAMSTATIC.COM", "video.fastly.steamstatic.com."] {
+            XCTAssertEqual(try connectStatus(relay, address: domain(host)), 2, host)
+        }
+        XCTAssertTrue(fixture.events.isEmpty, "Blocked destinations must not contact even the upstream proxy")
+        XCTAssertEqual(relay.destinationAudit, [])
+        // Page code, sign-in, captcha and lookalike names keep the usual route.
+        let open = ["store.akamai.steamstatic.com", "cdn.akamai.steamstatic.com", "community.fastly.steamstatic.com",
+                    "avatars.akamai.steamstatic.com", "store.steampowered.com", "js.hcaptcha.com", "steamstatic.com",
+                    "xshared.akamai.steamstatic.com", "a.shared.akamai.steamstatic.com",
+                    "shared.akamai.steamstatic.com.evil.test", "example.com"]
+        for host in open {
+            XCTAssertEqual(try connectStatus(relay, address: domain(host)), 0, host)
+        }
+        XCTAssertEqual(try connectStatus(relay, address: [1, 127, 0, 0, 1]), 0)
+        XCTAssertEqual(relay.destinationAudit, open + ["127.0.0.1"])
+        XCTAssertEqual(fixture.events.filter { $0["event"] as? String == "connect" }.count, open.count + 1)
+    }
+
+    func testBlockedHostsWinOverAllowedHostsAndWildcardsBlockSubdomainsOnly() throws {
+        let fixture = try ProxyFixture()
+        let relay = try BrowserProxy(endpoint: fixture.endpoint("http"), allowedHosts: ["*.steamstatic.com", "*.steampowered.com"],
+                                     blockedHosts: ["shared.akamai.steamstatic.com", "*.video.steamstatic.com"])
+        defer { relay.stop() }
+        for host in ["shared.akamai.steamstatic.com", "a.video.steamstatic.com", "example.com"] {
+            XCTAssertEqual(try connectStatus(relay, address: domain(host)), 2, host)
+        }
+        XCTAssertEqual(try connectStatus(relay, address: [1, 127, 0, 0, 1]), 2)
+        XCTAssertTrue(fixture.events.isEmpty)
+        for host in ["store.akamai.steamstatic.com", "video.steamstatic.com", "store.steampowered.com"] {
+            XCTAssertEqual(try connectStatus(relay, address: domain(host)), 0, host)
+        }
+    }
+
+    func testInvalidBlockedRulesFailAtCreationAndOtherRelaysBlockNothing() throws {
+        let fixture = try ProxyFixture()
+        for rule in ["", "*", "https://shared.akamai.steamstatic.com", "shared.akamai.steamstatic.com:443",
+                     "shared.akamai.steamstatic.com\nexample.com", "shared.akamai.steamstatic.com\0x", "a..steamstatic.com"] {
+            XCTAssertThrowsError(try BrowserProxy(endpoint: fixture.endpoint("http"), blockedHosts: [rule]), rule)
+        }
+        let plain = try BrowserProxy(endpoint: fixture.endpoint("http"))
+        defer { plain.stop() }
+        XCTAssertEqual(plain.blockedHosts, [])
+        XCTAssertEqual(try connectStatus(plain, address: domain("shared.akamai.steamstatic.com")), 0)
+    }
+
+    func testAccountBrowsersBlockOnlyPictureAndTrailerHosts() throws {
+        XCTAssertEqual(Set(BrowserProxy.steamMediaHosts), [
+            "shared.akamai.steamstatic.com", "shared.fastly.steamstatic.com", "shared.cloudflare.steamstatic.com", "shared.steamstatic.com",
+            "video.akamai.steamstatic.com", "video.fastly.steamstatic.com", "video.cloudflare.steamstatic.com", "video.steamstatic.com"])
+        let service = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../Sources/VaultApp/AccountBrowserService.swift"), encoding: .utf8)
+        XCTAssertTrue(service.contains("BrowserProxy(endpoint: endpoint, blockedHosts: BrowserProxy.steamMediaHosts)"))
+    }
+
     func testRestrictedRelayStillCarriesEndToEndTLS() async throws {
         let fixture = try ProxyFixture()
         let relay = try BrowserProxy(endpoint: fixture.endpoint("socks_auth"), allowedHosts: BrowserProxy.steamAllowedHosts)

@@ -34,6 +34,19 @@ public final class SteamNetwork: @unchecked Sendable {
         self.settings = settings
         generation = UUID()
     }
+    /// A new account's own port, saved by an ordinary account save. Accepted
+    /// only when ports were added and nothing else differs, so no existing
+    /// route moves and running requests keep their generation.
+    @discardableResult
+    public func adoptNewAccountPorts(_ proposed: ProxySettings) -> Bool {
+        mutex.lock(); defer { mutex.unlock() }
+        guard var expected = settings, let known = expected.accountPorts?.assigned, let added = proposed.accountPorts?.assigned,
+              known.allSatisfy({ added[$0.key] == $0.value }) else { return false }
+        expected.accountPorts?.assigned = added
+        guard expected == proposed else { return false }
+        settings = proposed
+        return true
+    }
     /// The network owns a deep copy; caller erasure cannot silently change a route.
     public func configure(_ settings: CredentialProxySettings, persist: () throws -> Void = {}) throws {
         mutex.lock(); defer { mutex.unlock() }

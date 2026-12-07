@@ -6,8 +6,7 @@ struct SteamGuardSetupButton: View {
     @EnvironmentObject var model: VaultModel
     let account: Account
     private var canStart: Bool {
-        let login = account.steamRegistration?.pending == true ? account.steamRegistration?.login ?? "" : account.login
-        let password = account.steamRegistration?.pending == true ? account.steamRegistration?.password ?? "" : account.password
+        let (login, password) = account.signupCredentials
         return BrowserPagePolicy.validAccountName(login) && !password.isEmpty && !account.archived && account.guardSecrets == nil
     }
     var body: some View {

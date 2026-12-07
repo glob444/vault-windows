@@ -19,6 +19,8 @@
     '#global_header [data-miniprofile]',
     '#account_pulldown[data-miniprofile]',
   ];
+  // Steam login names: letters, digits and underscores (background.js checks the same).
+  const ACCOUNT_NAME_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
   const STEAM_ID64_BASE = 76561197960265728n;
   const MAX_ACCOUNT_ID = 4294967295n;
 
@@ -73,7 +75,21 @@
     return candidates.size === 1 ? [...candidates][0] : null;
   }
 
+  // Steam gives new accounts a random display name, so the persona shown in
+  // #account_pulldown is not the login. The account menu's "Account details"
+  // entry names the login itself on both store and community pages.
+  function detectSignedInAccountName(documentRoot) {
+    const candidates = new Set();
+    for (const element of documentRoot.querySelectorAll('#account_dropdown .account_name')) {
+      const value = (element.textContent || '').trim();
+      if (!ACCOUNT_NAME_PATTERN.test(value)) return null;
+      candidates.add(value);
+    }
+    return candidates.size === 1 ? [...candidates][0] : null;
+  }
+
   globalThis.VaultIdentity = Object.freeze({
+    detectSignedInAccountName,
     detectSignedInSteamId,
     fromMiniProfile,
     fromProfileHref,

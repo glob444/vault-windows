@@ -57,4 +57,25 @@ final class CargoMetadataTests: XCTestCase {
         XCTAssertEqual(revoked, before)
         XCTAssertFalse(AccountDiff.summary(from: before, to: granted).contains(before.password))
     }
+    func testExistingCargoMetadataDefaultsToNormalDestinationAndNewTargetsRoundTrip() throws {
+        var account = Account(displayName: "Synthetic", login: "fixture")
+        account.cargoGrant = CargoGrant(grantID: UUID(), grantedAt: Date(), tokenExpiresAt: .distantFuture, destination: .cargoTest)
+        var document = VaultDocument(accounts: [account])
+        document.cargoPairing = CargoPairing(signingPrivateKey: Data(repeating: 7, count: 32), destination: .cargoTest)
+        let encoded = try JSONEncoder().encode(document)
+        XCTAssertEqual(try JSONDecoder().decode(VaultDocument.self, from: encoded), document)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var pairing = try XCTUnwrap(legacy["cargoPairing"] as? [String: Any]); pairing.removeValue(forKey: "destination")
+        var accounts = try XCTUnwrap(legacy["accounts"] as? [[String: Any]])
+        var grant = try XCTUnwrap(accounts[0]["cargoGrant"] as? [String: Any]); grant.removeValue(forKey: "destination")
+        accounts[0]["cargoGrant"] = grant; legacy["accounts"] = accounts; legacy["cargoPairing"] = pairing
+        let decoded = try JSONDecoder().decode(VaultDocument.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(decoded.cargoPairing?.destination, .cargo)
+        XCTAssertEqual(decoded.accounts[0].cargoGrant?.destination, .cargo)
+        XCTAssertEqual(CargoHandoff().directory, CargoHandoff(destination: .cargo).directory)
+        XCTAssertEqual(CargoHandoff.cargoPublicURL, CargoHandoff.cargoPublicURL(for: .cargo))
+        XCTAssertTrue(CargoHandoff(destination: .cargoTest).directory.path.hasSuffix("/Cargo Test Handoff"))
+        XCTAssertTrue(CargoHandoff.cargoPublicURL(for: .cargoTest).path.hasSuffix("/Cargo Test/pairing/cargo-recipient.pub"))
+    }
+
 }

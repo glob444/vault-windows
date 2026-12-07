@@ -1,7 +1,7 @@
 import Foundation
 
 public enum QuickExportField: String, CaseIterable, Identifiable, Sendable {
-    case login, password, steamID, tradeURL, apiKey, profileURL, walletCodes, gameKeys, sharedSecret, identitySecret, revocationCode, deviceID, maFile
+    case login, password, steamID, tradeURL, apiKey, profileURL, backpackAPIKey, backpackAccessToken, walletCodes, gameKeys, sharedSecret, identitySecret, revocationCode, deviceID, maFile
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -11,6 +11,8 @@ public enum QuickExportField: String, CaseIterable, Identifiable, Sendable {
         case .tradeURL: return SteamDetail.tradeURL.label
         case .apiKey: return SteamDetail.apiKey.label
         case .profileURL: return SteamDetail.profileURL.label
+        case .backpackAPIKey: return SteamDetail.backpackAPIKey.label
+        case .backpackAccessToken: return SteamDetail.backpackAccessToken.label
         case .walletCodes: return "Wallet codes"
         case .gameKeys: return "Game keys"
         case .sharedSecret: return "Shared secret"
@@ -29,6 +31,8 @@ public enum QuickExportField: String, CaseIterable, Identifiable, Sendable {
         case .tradeURL: value = savedDetail(.tradeURL, for: account)
         case .apiKey: value = savedDetail(.apiKey, for: account)
         case .profileURL: value = savedDetail(.profileURL, for: account)
+        case .backpackAPIKey: value = savedDetail(.backpackAPIKey, for: account)
+        case .backpackAccessToken: value = savedDetail(.backpackAccessToken, for: account)
         case .walletCodes, .gameKeys:
             let detail: SteamDetail = self == .gameKeys ? .gameKey : .walletCode
             let codes = account.fields.filter { detail.matches($0) && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

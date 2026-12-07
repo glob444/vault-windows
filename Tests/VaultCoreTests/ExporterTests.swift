@@ -119,6 +119,32 @@ final class ExporterTests: XCTestCase {
         }
     }
 
+    func testQuickBackpackCredentialsExportWithLoginAndGuardDetails() throws {
+        let apiKey = String(repeating: "a", count: 24), token = String(repeating: "b", count: 24)
+        var account = doc.accounts[0]
+        account.fields += [Field(label: "backpack.tf API key", value: apiKey, kind: .secret),
+                           Field(label: "bptf token", value: token, kind: .secret)]
+        XCTAssertEqual(try Exporter.quickInfoClipboard(accounts: [account], fields: [.backpackAPIKey]), apiKey)
+        XCTAssertEqual(try Exporter.quickInfoClipboard(accounts: [account], fields: [.backpackAccessToken]), token)
+        let fields: Set<QuickExportField> = [.login, .password, .steamID, .tradeURL, .apiKey, .profileURL,
+                                             .sharedSecret, .identitySecret, .backpackAPIKey, .backpackAccessToken]
+        XCTAssertEqual(Exporter.quickInfoText(for: account, fields: fields), """
+            Login: harbor_runner_01
+            Password: pw-sample
+            SteamID64: 76561198000000001
+            Trade URL: \(steamFields[0].value)
+            Steam API key: \(steamFields[1].value)
+            Profile URL: \(steamFields[2].value)
+            backpack.tf API key: \(apiKey)
+            backpack.tf access token: \(token)
+            Shared secret: AAECAwQFBgcICQoLDA0ODxAREhM=
+            Identity secret: yMfGxcTDwsHAv769vLu6ubi3trU=
+
+            """)
+        XCTAssertEqual(Exporter.quickInfoText(for: doc.accounts[1], fields: [.backpackAPIKey, .backpackAccessToken]),
+                       "backpack.tf API key: Not saved\nbackpack.tf access token: Not saved\n")
+    }
+
     func testQuickSteamDetailsRecognizeAliasesAndSkipBlankValues() throws {
         var account = doc.accounts[0]
         account.fields = [

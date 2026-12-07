@@ -57,7 +57,7 @@ async function connect(url) {
       response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
       // Keep the bootstrap tab in place until interception is attached. Its
       // real extension handshake runs unchanged; only successful navigation is held.
-      response.end(html.replace('if(!passwords)location.replace(target.href)});', "document.getElementById('status').textContent='HANDOFF_OK'});").replace('if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2)', "globalThis.smokeLastError=chrome.runtime.lastError?.message || (response?.ok ? 'ok' : 'rejected');if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2)")); return;
+      response.end(html.replace('if(!passwords)go()});', "document.getElementById('status').textContent='HANDOFF_OK'});").replace('if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2)', "globalThis.smokeLastError=chrome.runtime.lastError?.message || (response?.ok ? 'ok' : 'rejected');if(chrome.runtime.lastError||!response?.ok||(!passwords&&!response.captureReady)||response.protocolVersion!==2)")); return;
     }
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': `chrome-extension://${extensionID}`, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Private-Network': 'true' };
     if (request.method === 'OPTIONS') { response.writeHead(204, headers); response.end(); return; }

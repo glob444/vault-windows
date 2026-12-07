@@ -2,7 +2,15 @@ import SwiftUI
 
 @main
 struct VaultApp: App {
+    @NSApplicationDelegateAdaptor(VaultAppDelegate.self) private var appDelegate
     @StateObject private var model = VaultModel.forApplication()
+
+    init() {
+        // A second copy of Vault shows the running one's main window and quits
+        // here, before it creates a vault model of its own.
+        SingleInstance.handOffIfAlreadyRunning()
+    }
+
     private var isTestApp: Bool { Bundle.main.bundleIdentifier == "local.vault.testing" }
 
     private var mainWindow: some Scene {
@@ -14,10 +22,9 @@ struct VaultApp: App {
     }
 
     var body: some Scene {
-        #if DEBUG
-        // Debug builds open a visible window for UI testing.
+        // First scene, so launching Vault opens the main window, not only the
+        // menu bar icon. `open vault://main` also brings it up (used by scripts).
         mainWindow
-        #endif
         MenuBarExtra("Vault", systemImage: "lock.shield") {
             PopoverView().environmentObject(model)
         }
@@ -27,11 +34,6 @@ struct VaultApp: App {
             VaultSettingsView().environmentObject(model)
         }
 
-        // `open vault://main` brings up the window (used by scripts and, later, the Manager).
-        #if !DEBUG
-        mainWindow
-        #endif
-
         WindowGroup("Confirmations", id: "confirmations", for: UUID.self) { $accountID in
             if let accountID {
                 AccountConfirmationsWindow(accountID: accountID).environmentObject(model)
@@ -39,6 +41,5 @@ struct VaultApp: App {
         }
         .windowResizability(.contentSize)
         .windowStyle(.titleBar)
-
     }
 }

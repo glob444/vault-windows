@@ -2,24 +2,83 @@ import SwiftUI
 import VaultCore
 
 struct AccountDetailsView: View {
+    @EnvironmentObject var model: VaultModel
     let account: Account
     @State private var section = "account"
+    @State private var sectionAccountID: UUID?
+    // Read synchronously, so switching accounts never shows one frame of the old account's tab.
+    private var shownSection: String { section == "groups" || sectionAccountID == account.id ? section : "account" }
+    private static let tabs: [(tag: String, title: String)] = [
+        ("account", "Account information"), ("utilities", "Utilities"), ("network", "Network"),
+        ("history", "History"), ("groups", "Groups"),
+    ]
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Account section", selection: $section) {
-                Text("Account information").tag("account")
-                Text("Utilities").tag("utilities")
-                Text("Network").tag("network")
-                Text("History").tag("history")
-            }
-            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
-            switch section {
-            case "utilities": AccountUtilitiesView(account: account)
-            case "history": AccountHistoryView(account: account)
-            case "network": ScrollView { ProxySettingsPane(accountID: account.id).padding(20) }
-            default: AccountEditor(account: account)
+            // Groups aren't per account: that tab stays open, with its unsaved edits, while you click through accounts.
+            if shownSection == "groups" {
+                readOnlyHeader
+                tabBar
+                GroupsManagerView()
+            } else {
+                accountSection.id(account.id)
             }
         }
+        .onChange(of: account.id) { _, _ in if section != "groups" { section = "account" } }
+    }
+
+    private var tabBar: some View {
+        DetailsTabBar(selection: Binding(get: { shownSection }, set: { section = $0; sectionAccountID = account.id }),
+                      tabs: Self.tabs)
+    }
+
+    /// The Account information tab renders this same header itself, with the name editable,
+    /// so AccountEditor stays the only writer while it is open.
+    private var readOnlyHeader: some View {
+        DetailsHeader(account: account, groupID: Binding(
+            get: { account.groupID },
+            set: { id in
+                guard var live = model.accounts.first(where: { $0.id == account.id }) else { return }
+                live.groupID = id
+                model.update(live)
+            })) {
+            Text(account.displayName)
+        }
+    }
+
+    @ViewBuilder private var accountSection: some View {
+        switch shownSection {
+        case "utilities": VStack(spacing: 0) { readOnlyHeader; tabBar; AccountUtilitiesView(account: account) }
+        case "history": VStack(spacing: 0) { readOnlyHeader; tabBar; AccountHistoryView(account: account) }
+        case "network": VStack(spacing: 0) { readOnlyHeader; tabBar; ScrollView { ProxySettingsPane(accountID: account.id).padding(20) } }
+        default: AccountEditor(account: account, tabs: AnyView(tabBar))
+        }
+    }
+}
+
+struct GroupsManagerView: View {
+    @EnvironmentObject var model: VaultModel
+    @State private var draft: [VaultCore.Group] = []
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Groups").font(.ui(21, .bold))
+                GroupRowsEditor(groups: $draft)
+                HStack {
+                    Spacer()
+                    Button("Revert") { draft = model.groups }
+                    Button("Save") {
+                        let cleaned = GroupRowsEditor.cleaned(draft)
+                        model.updateGroups(cleaned)
+                        if model.groups == cleaned { draft = cleaned }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
+                .disabled(draft == model.groups)
+            }
+            .padding(20)
+        }
+        .onAppear { draft = model.groups }
+        .onChange(of: model.groups) { old, new in if draft == old { draft = new } }
     }
 }
 
@@ -27,6 +86,9 @@ struct AccountUtilitiesView: View {
     @EnvironmentObject var model: VaultModel
     let account: Account
     @State private var review: ExpanderReview?
+    /// Text, not a number binding, so a typed amount counts before Return is pressed.
+    @State private var expanderAmount = "1"
+    @State private var useAllExpanders = false
     private var state: BackpackUtilityState { model.backpacks[account.id] ?? BackpackUtilityState() }
     private var requirements: BackpackRequirements { model.backpackUtility.requirements(for: account) }
     private var ready: Bool { requirements.ready && model.unlocked }
@@ -35,14 +97,6 @@ struct AccountUtilitiesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 10) {
-                    Avatar(account: account, size: 34)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Utilities").font(.ui(19, .bold))
-                        Text(account.displayName).font(.ui(12)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                }
                 SteamDetailsCard(accountID: account.id)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -64,8 +118,6 @@ struct AccountUtilitiesView: View {
                         Button("Copy password") { model.copyText(account.password) }.disabled(account.password.isEmpty)
                         Button("Copy Guard code") { model.copy(account) }.disabled(account.guardSecrets?.sharedSecretData == nil)
                     }.buttonStyle(.link).font(.ui(11))
-                    Text("Vault fills the login once and leaves anything you typed alone. You click Sign in. On Steam’s code screen, click Autofill code in the Vault card at the bottom-right of the browser. Keep Vault unlocked.")
-                        .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(16).background(card)
                 backpackCard
                 HStack(spacing: 14) {
@@ -79,9 +131,64 @@ struct AccountUtilitiesView: View {
         .sheet(item: $review) { item in
             ExpanderReviewView(account: account, review: item) {
                 review = nil
-                model.backpackUtility.useExpander(accountID: account.id, assetID: item.assetID, expectedSlots: item.slots)
+                model.backpackUtility.useExpanders(accountID: account.id, assetIDs: item.assetIDs, expectedSlots: item.slots)
             }
         }
+        .onChange(of: account.id) { _, _ in expanderAmount = "1"; useAllExpanders = false }
+    }
+
+    /// The amount to use, never more than the expanders that still add capacity.
+    private func expanderCount(_ snapshot: BackpackSnapshot) -> Int {
+        let usable = snapshot.usableExpanders
+        return useAllExpanders ? usable : min(max(1, Int(expanderAmount) ?? 1), usable)
+    }
+
+    private func stepperBinding(_ snapshot: BackpackSnapshot) -> Binding<Int> {
+        Binding(get: { expanderCount(snapshot) },
+                set: { expanderAmount = String(min(max(1, $0), max(1, snapshot.usableExpanders))) })
+    }
+
+    private func expanderPicker(_ snapshot: BackpackSnapshot) -> some View {
+        let usable = snapshot.usableExpanders, count = expanderCount(snapshot)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("+\(snapshot.slots(afterUsing: count) - snapshot.slots) slots").font(.ui(14, .semibold))
+                    Text(count == 1 ? "Uses one owned expander" : "Uses \(count) owned expanders").font(.ui(10)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Review & use…") {
+                    let count = expanderCount(snapshot)
+                    guard count > 0 else { return }
+                    review = ExpanderReview(assetIDs: Array(snapshot.expanders.prefix(count)), slots: snapshot.slots)
+                }.buttonStyle(.borderedProminent).controlSize(.regular)
+            }
+            if usable > 1 {
+                HStack(spacing: 8) {
+                    Picker("Expanders to use", selection: $useAllExpanders) {
+                        Text("Specific amount").tag(false)
+                        Text("All \(usable)").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    if !useAllExpanders {
+                        TextField("Amount", text: $expanderAmount)
+                            .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 46)
+                            .onChange(of: expanderAmount) { _, text in
+                                let digits = String(text.filter(\.isASCII).filter(\.isNumber).prefix(2))
+                                if digits != text { expanderAmount = digits }
+                            }
+                            .onSubmit { expanderAmount = String(expanderCount(snapshot)) }
+                        Stepper("Amount", value: stepperBinding(snapshot), in: 1...usable).labelsHidden()
+                        Text("of \(usable)").foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }.font(.ui(11))
+            }
+            if snapshot.expanders.count > usable {
+                Text("\(snapshot.expanders.count - usable) more would pass the 4,000-slot limit, so Vault leaves them unused.")
+                    .font(.ui(10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var backpackCard: some View {
@@ -121,17 +228,7 @@ struct AccountUtilitiesView: View {
                     } else if snapshot.expanders.isEmpty {
                         Text("No backpack expanders in this account’s inventory.").font(.ui(12)).foregroundStyle(.secondary)
                     } else {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("+\(min(100, 4000 - snapshot.slots)) slots").font(.ui(14, .semibold))
-                                Text("Uses one owned expander").font(.ui(10)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Review & use…") {
-                                if let assetID = snapshot.expanders.first { review = ExpanderReview(assetID: assetID, slots: snapshot.slots) }
-                            }.buttonStyle(.borderedProminent).controlSize(.regular)
-                        }
-                        .padding(12).background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        expanderPicker(snapshot)
                     }
                 }
             } else if !state.busy && ready && state.message == nil {
@@ -198,8 +295,9 @@ struct AccountUtilitiesView: View {
 
 struct ExpanderReview: Identifiable {
     let id = UUID()
-    let assetID: String
+    let assetIDs: [String]
     let slots: Int
+    var count: Int { assetIDs.count }
 }
 
 struct ExpanderReviewView: View {
@@ -212,24 +310,26 @@ struct ExpanderReviewView: View {
             HStack(spacing: 12) {
                 Avatar(account: account, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Use one backpack expander?").font(.ui(16, .semibold))
+                    Text(review.count == 1 ? "Use one backpack expander?" : "Use \(review.count) backpack expanders?").font(.ui(16, .semibold))
                     Text(account.displayName).font(.ui(12)).foregroundStyle(.secondary)
                 }
             }
             HStack {
                 Text("\(review.slots)").font(.ui(28, .semibold))
                 Image(systemName: "arrow.right").foregroundStyle(.secondary).padding(.horizontal, 12)
-                Text("\(min(4000, review.slots + 100)) slots").font(.ui(28, .semibold)).foregroundStyle(.blue)
+                Text("\(min(BackpackSnapshot.maxSlots, review.slots + 100 * review.count)) slots").font(.ui(28, .semibold)).foregroundStyle(.blue)
             }.frame(maxWidth: .infinity).padding(.vertical, 14)
                 .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-            Text("This permanently consumes one expander from this account’s TF2 backpack. Vault will check the item and capacity again before using it.")
+            Text(review.count == 1
+                 ? "This permanently consumes one expander from this account’s TF2 backpack. Vault will check the item and capacity again before using it."
+                 : "This permanently consumes \(review.count) expanders from this account’s TF2 backpack. Vault uses them one at a time, checks the items and capacity first, waits for Steam to confirm each one, and stops at the first problem.")
                 .font(.ui(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("SteamID \(account.steamID ?? "—") · Item \(review.assetID)")
-                .font(.ui(10)).foregroundStyle(.tertiary).textSelection(.enabled)
+            Text("SteamID \(account.steamID ?? "—") · \(review.count == 1 ? "Item" : "Items") \(review.assetIDs.joined(separator: ", "))")
+                .font(.ui(10)).foregroundStyle(.tertiary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Use one expander", action: use).buttonStyle(.borderedProminent)
+                Button(review.count == 1 ? "Use one expander" : "Use \(review.count) expanders", action: use).buttonStyle(.borderedProminent)
             }
         }.padding(24).frame(width: 410)
     }

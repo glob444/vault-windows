@@ -28,7 +28,7 @@ const click=async(client,selector)=>{
 (async()=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vault-signup-chrome-'));
   const socketDirectory=fs.mkdtempSync('/tmp/vault-native-');fs.chmodSync(socketDirectory,0o700);
-  const profile=path.join(directory,'profile'),extension=path.join(directory,'extension');
+  const profile=path.join(directory,'profile'),extension=path.join(directory,'extension'),brand=path.join(directory,'brand');
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'Resources/LoginAssist/manifest.json')));
   const id=crypto.createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest().subarray(0,16).toString('hex').replace(/[0-9a-f]/g,c=>String.fromCharCode(97+parseInt(c,16)));
   const hostDirectory=path.join(profile,'NativeMessagingHosts');fs.mkdirSync(hostDirectory,{recursive:true,mode:0o700});
@@ -46,7 +46,10 @@ const click=async(client,selector)=>{
       data=Buffer.concat([data,chunk]);if(data.length<4||data.length<4+data.readUInt32LE(0))return;
       try{
         const message=JSON.parse(data.subarray(4));assert.equal(message.token,token);
-        const request=message.request;actions.push(request.action);assert.equal(request.accountID,accountID);
+        const request=message.request;actions.push(request.action);
+        // capture.js asks for the open account's context on every Steam page; this fixture browser has none.
+        if(request.action==='context'){const body=Buffer.from(JSON.stringify({ok:false})),header=Buffer.alloc(4);header.writeUInt32LE(body.length);socket.end(Buffer.concat([header,body]));return;}
+        assert.equal(request.accountID,accountID);
         const response={ok:true,signup:true,accountID,expiresAt:Date.now()+3600000};
         if(request.action==='prepareSignup'){assert.equal(request.launchToken,launchToken);armed=true;}
         else{
@@ -69,16 +72,19 @@ const click=async(client,selector)=>{
     await new Promise(resolve=>bootstrapServer.listen(0,'127.0.0.1',resolve));
     const packaged=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/LoginAssist'),extension],{encoding:'utf8'});
     assert.equal(packaged.status,0,packaged.stderr);
+    // The brand extension is loaded too, as in the app, to show the two work together.
+    const branded=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/BrowserBrand'),brand,'brand.js'],{encoding:'utf8'});
+    assert.equal(branded.status,0,branded.stderr);
     child=spawn(chrome,[`--user-data-dir=${profile}`,'--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync',
-      '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-port=0',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'about:blank'],{stdio:'ignore'});
+      '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-port=0',`--disable-extensions-except=${extension},${brand}`,`--load-extension=${extension},${brand}`,'--silent-debugger-extension-api','about:blank'],{stdio:'ignore'});
     const debug=path.join(profile,'DevToolsActivePort');await until(()=>fs.existsSync(debug));
     const [port,browserPath]=fs.readFileSync(debug,'utf8').trim().split('\n');
     const targets=async()=>(await(await fetch(`http://127.0.0.1:${port}/json/list`)).json());
     browser=await connect(`ws://127.0.0.1:${port}${browserPath}`);
     page=await connect((await until(async()=>(await targets()).find(t=>t.type==='page'&&t.url==='about:blank'))).webSocketDebuggerUrl);
     const emailHTML=`<body data-fixture="email"><form><input id="email"><input id="reenter_email"><select id="country"><option value="TR">Türkiye</option></select><button id="verify" type="button" onclick="location.href='https://store.steampowered.com/join/completesignup?creationid=fixture'">Simulate email verification</button></form>`;
-    const passwordHTML=`<body data-fixture="password"><form id="create_account" onsubmit="event.preventDefault();setTimeout(()=>location.href='https://store.steampowered.com/',100)"><input id="accountname"><input type="password" id="password"><input type="password" id="reenter_password"><button type="submit" id="createAccountButton">Create</button></form>`;
-    const successHTML=`<body data-fixture="complete"><script>var g_steamID = '76561198000000001';</script><div id="account_pulldown">fixture_signup</div>`;
+    const passwordHTML=`<body data-fixture="password"><form id="create_account" onsubmit="event.preventDefault();setTimeout(()=>location.href='https://store.steampowered.com/?created_account=1&snr=1_join_completesignup__64',100)"><input id="accountname"><input type="password" id="password"><input type="password" id="reenter_password"><button type="submit" id="createAccountButton">Create</button></form>`;
+    const successHTML=`<body data-fixture="complete"><script>var g_steamID = '76561198000000001';</script><button id="account_pulldown">random-persona7x</button><div id="account_dropdown" style="display:none"><a href="https://store.steampowered.com/account/">Account details: <span class="account_name">fixture_signup</span></a></div>`;
     page.event=event=>{if(event.method==='Fetch.requestPaused'){
       const route=new URL(event.params.request.url).pathname;
       const html=route.includes('completesignup')?passwordHTML:route==='/join/'?emailHTML:successHTML;
@@ -86,9 +92,10 @@ const click=async(client,selector)=>{
     }};
     await page.send('Fetch.enable',{patterns:[{urlPattern:'https://store.steampowered.com/*'}]});
     await page.send('Page.enable');
-    const payload={protocolVersion:2,purpose:'signup',extensionId:id,accountID,launchToken,targetUrl:'https://store.steampowered.com/join/',expiresAt:Date.now()+120000};
+    const payload={protocolVersion:2,purpose:'signup',brand:true,extensionId:id,accountID,launchToken,targetUrl:'https://store.steampowered.com/join/',expiresAt:Date.now()+120000};
     await page.send('Page.navigate',{url:`http://127.0.0.1:${bootstrapServer.address().port}/browser/capture#${encodeURIComponent(JSON.stringify(payload))}`});
     await until(()=>evaluate(page,"document.body?.dataset.fixture==='email'"));
+    assert.equal(await evaluate(page,"navigator.userAgentData.brands.map(b=>b.brand).includes('Google Chrome')"),true,'the sign-up page sees the Google Chrome brand');
     const type=async(selector,text)=>{await click(page,selector);await page.send('Input.insertText',{text});};
     await type('#email','fixture@example.test');
     await until(()=>draft.email==='fixture@example.test');

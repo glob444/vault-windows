@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Package the worker with a content-derived URL to invalidate Chrome's cache."""
+"""Package an extension's worker with a content-derived URL to invalidate Chrome's cache.
+
+Usage: SOURCE DESTINATION [FILE ...]. The files default to the login extension's.
+"""
 import hashlib
 import json
 import pathlib
 import shutil
 import sys
 
-source, destination = map(pathlib.Path, sys.argv[1:])
+source, destination = map(pathlib.Path, sys.argv[1:3])
 destination.mkdir(parents=True, exist_ok=True)
 worker = (source / "background.js").read_bytes()
 worker_name = f"background-{hashlib.sha256(worker).hexdigest()[:20]}.js"
 manifest = json.loads((source / "manifest.json").read_text())
 manifest["background"]["service_worker"] = worker_name
-assets = ("identity.js", "capture.js", "backpack.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
+assets = tuple(sys.argv[3:]) or ("identity.js", "capture.js", "backpack.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
 # Unpacked extensions also need a different manifest version to activate a
 # changed worker in an existing profile. Fingerprint every packaged resource so
 # UI-only Vault rebuilds keep the version, while any extension edit changes it.

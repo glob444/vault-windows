@@ -20,6 +20,10 @@ vault_browser_proxy *vault_browser_proxy_create(const char *proxy, const char *u
 // an empty string denies all. Invalid rules fail creation. Rules are copied.
 vault_browser_proxy *vault_browser_proxy_create_with_allowed_hosts(const char *proxy, const char *username,
     const char *password, const char *certificate_authority, const char *allowed_hosts);
+// blocked_hosts uses the same rule syntax and wins over allowed_hosts, also on
+// an unrestricted relay. NULL blocks nothing; an empty string fails creation.
+vault_browser_proxy *vault_browser_proxy_create_with_host_rules(const char *proxy, const char *username,
+    const char *password, const char *certificate_authority, const char *allowed_hosts, const char *blocked_hosts);
 unsigned short vault_browser_proxy_port(vault_browser_proxy *proxy);
 /* Opt-in, bounded in-memory S0 host audit. Copy returns -1 if unavailable/full. */
 void vault_browser_proxy_enable_destination_audit(vault_browser_proxy *proxy);
