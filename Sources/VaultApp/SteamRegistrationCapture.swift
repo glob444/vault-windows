@@ -8,7 +8,7 @@ extension VaultModel {
         var account = Account(displayName: "New Steam account", login: "", groupID: filterGroupID)
         account.steamRegistration = SteamRegistration()
         guard add(account) else { return nil }
-        searchText = ""; archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; showDetails = true
+        searchText = ""; archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; customersFilter = false; showDetails = true
         return account.id
     }
 

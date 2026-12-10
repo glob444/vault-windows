@@ -21,6 +21,11 @@ struct SidebarView: View {
                         SidebarSymbolTile(symbol: "star.fill", tint: .yellow, fill: Color.yellow.opacity(0.16))
                     } action: { model.showList(.favorites) }
 
+                    SidebarEntry(title: "Customer ledger", count: model.customerCount, noun: "customer",
+                                 selected: model.listFilter == .customers) {
+                        SidebarSymbolTile(symbol: "person.text.rectangle", tint: .teal, fill: Color.teal.opacity(0.16))
+                    } action: { model.showList(.customers) }
+
                     Text("Groups")
                         .font(.ui(11, .medium))
                         .foregroundStyle(.secondary)
@@ -132,6 +137,7 @@ fileprivate struct SidebarEntry<Tile: View>: View {
     @EnvironmentObject var model: VaultModel
     let title: String
     let count: Int
+    var noun = "account"
     let selected: Bool
     var quiet = false
     @ViewBuilder let tile: () -> Tile
@@ -168,7 +174,7 @@ fileprivate struct SidebarEntry<Tile: View>: View {
         .disabled(locked)
         .opacity(locked ? 0.45 : 1)
         .onHover { hovering = $0 }
-        .accessibilityLabel(locked ? title : "\(title), \(count) account\(count == 1 ? "" : "s")")
+        .accessibilityLabel(locked ? title : "\(title), \(count) \(noun)\(count == 1 ? "" : "s")")
         .accessibilityAddTraits(selected && !locked ? .isSelected : [])
     }
 }

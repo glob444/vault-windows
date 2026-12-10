@@ -113,6 +113,14 @@ final class VaultModel: ObservableObject {
     @Published var favoritesFilter = false
     /// Shows only accounts with no group (or whose group is gone).
     @Published var ungroupedFilter = false
+    /// Shows the customer ledger in the list and details columns instead of accounts.
+    @Published var customersFilter = false
+    // Customer ledger state; the logic lives in CustomerLedgerModel.swift.
+    /// nil while locked, and when customers.bin exists but could not be read (then nothing saves over it).
+    @Published var customerLedger: CustomerLedger?
+    @Published var customerLedgerError: String?
+    @Published var selectedCustomerID: UUID?
+    @Published var customerSearchText = ""
 
     let store: VaultStore
     let accountsDirectory: URL
@@ -202,6 +210,7 @@ final class VaultModel: ObservableObject {
         try? steamNetwork.configure(document?.proxySettings ?? ProxySettings())
         observeHistoryLifecycle()
         refreshHistorySize()
+        if unlocked { loadCustomerLedger() }
     }
 
     // MARK: Lock state
@@ -267,6 +276,7 @@ final class VaultModel: ObservableObject {
         proxyLocations.refresh(opened.document.proxySettings ?? ProxySettings())
         warnAboutDuplicateLogins()
         purgeExpiredDeleted()
+        loadCustomerLedger()
         if selectedID == nil { selectedID = filteredAccounts.first?.id }
         startFolderWatcher()
         syncSteamClock()
@@ -302,6 +312,7 @@ final class VaultModel: ObservableObject {
             result = try recovery.reset(loadKey: recoveryKeys.load, createKey: recoveryKeys.create, deleteKey: recoveryKeys.delete)
         }
         selectedID = nil; filterGroupID = nil; archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; searchText = ""
+        customersFilter = false
         failedFolderFiles.removeAll(); pendingSDAStore = nil
         didWarnAboutDuplicateLogins = false
         errorMessage = nil
@@ -343,6 +354,7 @@ final class VaultModel: ObservableObject {
         document = nil
         history = nil
         historyByteCount = 0
+        clearCustomerLedger()
         copiedID = nil
         confirmations = [:]
         confirmationErrors = [:]
@@ -611,11 +623,13 @@ final class VaultModel: ObservableObject {
 
     var selected: Account? { deletedFilter ? nil : accounts.first { $0.id == selectedID } }
 
-    /// What the sidebar lists: one group (nil = all), starred accounts, archived accounts, or deleted ones.
-    enum ListFilter: Equatable { case group(UUID?), favorites, ungrouped, archived, deleted }
+    /// What the sidebar lists: one group (nil = all), starred accounts, archived accounts, deleted ones,
+    /// or the customer ledger (which swaps both the list and the details column).
+    enum ListFilter: Equatable { case group(UUID?), favorites, ungrouped, archived, deleted, customers }
 
     var listFilter: ListFilter {
-        deletedFilter ? .deleted : (archivedFilter ? .archived : (favoritesFilter ? .favorites : (ungroupedFilter ? .ungrouped : .group(filterGroupID))))
+        if customersFilter { return .customers }
+        return deletedFilter ? .deleted : (archivedFilter ? .archived : (favoritesFilter ? .favorites : (ungroupedFilter ? .ungrouped : .group(filterGroupID))))
     }
 
     /// Switches the sidebar list. The selected account stays selected when the new list still shows it.
@@ -625,7 +639,9 @@ final class VaultModel: ObservableObject {
         archivedFilter = filter == .archived
         favoritesFilter = filter == .favorites
         ungroupedFilter = filter == .ungrouped
+        customersFilter = filter == .customers
         if case .group(let id) = filter { filterGroupID = id } else { filterGroupID = nil }
+        if customersFilter, selectedCustomerID == nil { selectedCustomerID = filteredCustomers.first?.id }
         keepSelectionListed()
     }
 
@@ -752,7 +768,7 @@ final class VaultModel: ObservableObject {
             if selectedID == id && !archivedFilter { selectedID = filteredAccounts.first?.id }
             statusMessage = "Archived \(account.displayName)"
         } else {
-            archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; filterGroupID = nil; searchText = ""
+            archivedFilter = false; deletedFilter = false; favoritesFilter = false; ungroupedFilter = false; customersFilter = false; filterGroupID = nil; searchText = ""
             selectedID = id
             statusMessage = "Restored \(account.displayName)"
         }
@@ -1211,6 +1227,8 @@ final class VaultModel: ObservableObject {
     }
 
     func toggleDetails() {
+        // The ledger needs its details column: collapsing goes back to the account list.
+        if showDetails, customersFilter { showList(.group(nil)) }
         guard let window = mainWindow, !detailsAnimating else { showDetails.toggle(); return }
         let expanding = !showDetails
         var frame = window.frame
@@ -1519,7 +1537,7 @@ extension VaultModel {
         guard persist(doc, recording: [restored]) else { return false }
         deletedFilter = false
         archivedFilter = account.archived
-        favoritesFilter = false; ungroupedFilter = false
+        favoritesFilter = false; ungroupedFilter = false; customersFilter = false
         filterGroupID = nil
         searchText = ""
         selectedID = account.id

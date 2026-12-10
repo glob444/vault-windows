@@ -116,7 +116,7 @@ public struct VaultStore: Sendable {
     /// Copy encrypted bytes before replacement. Any backup failure leaves the
     /// current vault intact. Monotonic timestamps also handle rapid saves and
     /// a system clock that has moved backwards.
-    private func backUp(_ source: URL, keeping count: Int) throws -> [URL] {
+    func backUp(_ source: URL, keeping count: Int) throws -> [URL] {
         let fm = FileManager.default
         let prefix = source.deletingPathExtension().lastPathComponent + "-"
         try fm.createDirectory(at: backupsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -161,7 +161,7 @@ public struct VaultStore: Sendable {
 
     // MARK: Files
 
-    private func writeAtomically(_ data: Data, to url: URL) throws {
+    func writeAtomically(_ data: Data, to url: URL) throws {
         try fileWriter.write(data, to: url)
     }
 }

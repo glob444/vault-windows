@@ -1,0 +1,140 @@
+import XCTest
+import CryptoKit
+@testable import VaultCore
+@testable import VaultApp
+
+final class CustomerLedgerModelTests: XCTestCase {
+    @MainActor
+    private func withModel(_ body: (VaultModel, VaultStore, SymmetricKey) throws -> Void) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-ledger-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = SymmetricKey(size: .bits256)
+        let store = VaultStore(directory: root.appendingPathComponent("store"))
+        let document = VaultDocument(accounts: [Account(displayName: "Bot", login: "bot", password: "pw")])
+        try store.save(document, key: key)
+        let model = VaultModel(store: store, key: key, document: document, accountsDirectory: root.appendingPathComponent("inbox"))
+        try body(model, store, key)
+    }
+
+    @MainActor
+    func testAddEditAndDeleteSaveToDisk() throws {
+        try withModel { model, store, key in
+            XCTAssertEqual(model.customerCount, 0)
+            model.addCustomer()
+            let id = try XCTUnwrap(model.selectedCustomerID)
+            model.customerBinding(id, \.name, default: "").wrappedValue = "Alice"
+            model.customerBinding(id, \.notes, default: "").wrappedValue = "Bought 40 keys"
+            model.editCustomer(id) { $0.fields.append(Field(label: "Telegram", value: "@alice")) }
+
+            let saved = try store.loadCustomers(key: key).customers
+            XCTAssertEqual(saved.map(\.name), ["Alice"])
+            XCTAssertEqual(saved[0].notes, "Bought 40 keys")
+            XCTAssertEqual(saved[0].fields.map(\.value), ["@alice"])
+
+            model.deleteCustomer(id)
+            XCTAssertEqual(try store.loadCustomers(key: key).customers, [])
+            XCTAssertNil(model.selectedCustomerID)
+        }
+    }
+
+    @MainActor
+    func testScreenshotsAreSealedAndRemovedWithTheCustomer() throws {
+        try withModel { model, store, key in
+            model.addCustomer()
+            let id = try XCTUnwrap(model.selectedCustomerID)
+            let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+            XCTAssertEqual(model.attachCustomerFiles([PastedAttachment(filename: "chat.png", data: png),
+                                                      PastedAttachment(filename: "offer.png", data: Data([9]))], to: id), 2)
+            let files = try XCTUnwrap(model.customer(id)?.attachments)
+            XCTAssertEqual(files.map(\.label), ["chat", "offer"])
+            XCTAssertEqual(model.customerFileData(files[0]), png)
+            XCTAssertEqual(try store.loadCustomerFile(id: files[0].id, key: key), png)
+
+            model.removeCustomerFile(files[1], from: id)
+            XCTAssertEqual(model.customer(id)?.attachments.map(\.id), [files[0].id])
+            XCTAssertThrowsError(try store.loadCustomerFile(id: files[1].id, key: key))
+
+            model.deleteCustomer(id)
+            XCTAssertThrowsError(try store.loadCustomerFile(id: files[0].id, key: key))
+        }
+    }
+
+    @MainActor
+    func testAccountAttachmentCleanupLeavesCustomerFilesAlone() throws {
+        try withModel { model, store, key in
+            model.addCustomer()
+            let id = try XCTUnwrap(model.selectedCustomerID)
+            model.attachCustomerFiles([PastedAttachment(filename: "proof.png", data: Data([1]))], to: id)
+            let file = try XCTUnwrap(model.customer(id)?.attachments.first)
+            model.purgeOrphanBlobs()
+            XCTAssertEqual(try store.loadCustomerFile(id: file.id, key: key), Data([1]))
+        }
+    }
+
+    @MainActor
+    func testUnreadableLedgerIsNeverSavedOver() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vault-ledger-bad-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = SymmetricKey(size: .bits256)
+        let store = VaultStore(directory: root.appendingPathComponent("store"))
+        let document = VaultDocument(accounts: [])
+        try store.save(document, key: key)
+        try store.saveCustomers(CustomerLedger(customers: [Customer(name: "Kept")]), key: SymmetricKey(size: .bits256))
+        let before = try Data(contentsOf: store.customersURL)
+
+        let model = VaultModel(store: store, key: key, document: document, accountsDirectory: root.appendingPathComponent("inbox"))
+        XCTAssertNil(model.customerLedger)
+        XCTAssertNotNil(model.customerLedgerError)
+        model.addCustomer()
+        XCTAssertEqual(model.customerCount, 0)
+        XCTAssertEqual(try Data(contentsOf: store.customersURL), before)
+    }
+
+    @MainActor
+    func testSidebarSwitchesToTheLedgerAndBack() throws {
+        try withModel { model, _, _ in
+            model.addCustomer()
+            let id = model.selectedCustomerID
+            model.selectedCustomerID = nil
+            model.showList(.customers)
+            XCTAssertEqual(model.listFilter, .customers)
+            XCTAssertTrue(model.customersFilter)
+            XCTAssertEqual(model.selectedCustomerID, id)
+            XCTAssertEqual(model.filteredAccounts.count, 1, "accounts stay listed for the compact view and menu bar")
+
+            model.showList(.favorites)
+            XCTAssertEqual(model.listFilter, .favorites)
+            XCTAssertFalse(model.customersFilter)
+        }
+    }
+
+    @MainActor
+    func testSearchFiltersCustomers() throws {
+        try withModel { model, _, _ in
+            model.addCustomer()
+            let a = try XCTUnwrap(model.selectedCustomerID)
+            model.editCustomer(a) { $0.name = "Alice"; $0.tags = "vip" }
+            model.addCustomer()
+            let b = try XCTUnwrap(model.selectedCustomerID)
+            model.editCustomer(b) { $0.name = "Bob"; $0.notes = "scammer, chargeback" }
+            XCTAssertEqual(model.customers.map(\.name), ["Alice", "Bob"])
+            model.customerSearchText = "chargeback"
+            XCTAssertEqual(model.filteredCustomers.map(\.id), [b])
+        }
+    }
+
+    @MainActor
+    func testLockForgetsCustomers() throws {
+        try withModel { model, _, _ in
+            model.addCustomer()
+            model.customerSearchText = "x"
+            model.lock()
+            XCTAssertNil(model.customerLedger)
+            XCTAssertNil(model.selectedCustomerID)
+            XCTAssertEqual(model.customerSearchText, "")
+            XCTAssertEqual(model.customerCount, 0)
+        }
+    }
+}

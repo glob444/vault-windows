@@ -17,7 +17,9 @@ struct MainWindowView: View {
                 Divider()
             }
             VStack(spacing: 0) {
-                if model.unlocked { AccountList(showAdd: $showAdd) } else { LockedView() }
+                if !model.unlocked { LockedView() }
+                else if model.customersFilter && model.showDetails { CustomerList() }
+                else { AccountList(showAdd: $showAdd) }
                 // Expanded mode keeps settings, lock and status in the sidebar instead.
                 if !model.showDetails {
                     Divider()
@@ -28,7 +30,9 @@ struct MainWindowView: View {
             .frame(maxHeight: .infinity)
             if model.showDetails {
                 Divider()
-                DetailsPane()
+                SwiftUI.Group {
+                    if model.unlocked && model.customersFilter { CustomerDetailsPane() } else { DetailsPane() }
+                }
                     .frame(minWidth: Metrics.detailsWidth, maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(nsColor: .controlBackgroundColor))
             }
