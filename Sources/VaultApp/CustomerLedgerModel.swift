@@ -32,12 +32,13 @@ extension VaultModel {
         customerSearchText = ""
     }
 
+    /// `removal` takes a backup first, whatever the time since the last one.
     @discardableResult
-    func persistCustomers(_ proposed: CustomerLedger) -> Bool {
+    func persistCustomers(_ proposed: CustomerLedger, removal: Bool = false) -> Bool {
         guard let key, let current = customerLedger else { return false }
         guard proposed != current else { return true }
         do {
-            try store.saveCustomers(proposed, key: key)
+            try store.saveCustomers(proposed, key: key, forceBackup: removal)
             customerLedger = proposed
             return true
         } catch {
@@ -81,9 +82,10 @@ extension VaultModel {
         var customer = ledger.customers[i]
         change(&customer)
         guard customer != ledger.customers[i] else { return }
+        let removesDetail = customer.fields.count < ledger.customers[i].fields.count
         customer.updatedAt = Date()
         ledger.customers[i] = customer
-        persistCustomers(ledger)
+        persistCustomers(ledger, removal: removesDetail)
     }
 
     /// A two-way binding to one field of a stored customer, for the editor's text fields.
@@ -96,7 +98,7 @@ extension VaultModel {
     func deleteCustomer(_ id: UUID) {
         guard var ledger = customerLedger, let i = ledger.customers.firstIndex(where: { $0.id == id }) else { return }
         let removed = ledger.customers.remove(at: i)
-        guard persistCustomers(ledger) else { return }
+        guard persistCustomers(ledger, removal: true) else { return }
         for attachment in removed.attachments { try? store.deleteCustomerFile(id: attachment.id) }
         if selectedCustomerID == id { selectedCustomerID = filteredCustomers.first?.id }
         statusMessage = "Deleted \(removed.displayName)"
@@ -179,7 +181,7 @@ extension VaultModel {
         guard var ledger = customerLedger, let i = ledger.customers.firstIndex(where: { $0.id == id }) else { return }
         ledger.customers[i].attachments.removeAll { $0.id == attachment.id }
         ledger.customers[i].updatedAt = Date()
-        guard persistCustomers(ledger) else { return }
+        guard persistCustomers(ledger, removal: true) else { return }
         try? store.deleteCustomerFile(id: attachment.id)
     }
 }

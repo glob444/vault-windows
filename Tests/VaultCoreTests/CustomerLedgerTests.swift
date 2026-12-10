@@ -87,3 +87,32 @@ final class CustomerLedgerTests: XCTestCase {
         XCTAssertEqual(Customer(name: "x", tags: "vip, , repeat buyer ").tagList, ["vip", "repeat buyer"])
     }
 }
+
+extension CustomerLedgerTests {
+    private func customerBackups(_ store: VaultStore) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: store.backupsDirectory.path).filter { $0.hasPrefix("customers-") }
+    }
+
+    func testKeystrokeSavesKeepOneBackupPerTenMinutes() throws {
+        let store = VaultStore(directory: root)
+        let start = Date()
+        try store.saveCustomers(CustomerLedger(customers: [Customer(name: "A")]), key: key, now: start)
+        for (i, name) in ["Al", "Ali", "Alic", "Alice"].enumerated() {
+            try store.saveCustomers(CustomerLedger(customers: [Customer(name: name)]), key: key,
+                                    now: start.addingTimeInterval(Double(i)))
+        }
+        XCTAssertEqual(try customerBackups(store).count, 1, "one backup for a burst of typing")
+        try store.saveCustomers(CustomerLedger(customers: [Customer(name: "Alice B")]), key: key,
+                                now: Date().addingTimeInterval(601))
+        XCTAssertEqual(try customerBackups(store).count, 2, "a new backup once ten minutes have passed")
+    }
+
+    func testRemovalAlwaysTakesABackup() throws {
+        let store = VaultStore(directory: root)
+        try store.saveCustomers(CustomerLedger(customers: [Customer(name: "A")]), key: key)
+        try store.saveCustomers(CustomerLedger(customers: [Customer(name: "B")]), key: key)
+        XCTAssertEqual(try customerBackups(store).count, 1)
+        try store.saveCustomers(CustomerLedger(), key: key, forceBackup: true)
+        XCTAssertEqual(try customerBackups(store).count, 2)
+    }
+}

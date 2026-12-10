@@ -110,14 +110,34 @@ extension VaultStore {
         return try decoder.decode(CustomerLedger.self, from: Self.open(Data(contentsOf: customersURL), key: key))
     }
 
-    public func saveCustomers(_ ledger: CustomerLedger, key: SymmetricKey) throws {
+    /// The ledger saves on every keystroke, so it keeps at most one backup per
+    /// `backupEvery` (10 minutes by default): the 10 backups then reach back hours,
+    /// not ten keystrokes. `forceBackup` takes one now, before a removal.
+    public func saveCustomers(_ ledger: CustomerLedger, key: SymmetricKey, forceBackup: Bool = false,
+                              backupEvery: TimeInterval = 600, now: Date = Date()) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         let sealed = try Self.seal(encoder.encode(ledger), key: key)
-        let obsolete = FileManager.default.fileExists(atPath: customersURL.path) ? try backUp(customersURL, keeping: 10) : []
+        var obsolete: [URL] = []
+        if FileManager.default.fileExists(atPath: customersURL.path) {
+            let due = forceBackup || latestCustomersBackup().map { now.timeIntervalSince($0) >= backupEvery } ?? true
+            if due { obsolete = try backUp(customersURL, keeping: 10) }
+        }
         try writeAtomically(sealed, to: customersURL)
         for old in obsolete { try? FileManager.default.removeItem(at: old) }
+    }
+
+    /// When the newest customers-<date>.bin backup was taken, if there is one.
+    func latestCustomersBackup() -> Date? {
+        let prefix = customersURL.deletingPathExtension().lastPathComponent + "-"
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: backupsDirectory.path)) ?? []
+        return names.compactMap { name -> Date? in
+            guard name.hasPrefix(prefix), name.hasSuffix(".bin") else { return nil }
+            return formatter.date(from: String(name.dropFirst(prefix.count).dropLast(4)))
+        }.max()
     }
 
     public func saveCustomerFile(_ data: Data, id: UUID, key: SymmetricKey) throws {

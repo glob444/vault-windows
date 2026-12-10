@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import CryptoKit
 @testable import VaultCore
 @testable import VaultApp
@@ -137,4 +138,37 @@ final class CustomerLedgerModelTests: XCTestCase {
             XCTAssertEqual(model.customerCount, 0)
         }
     }
+}
+
+extension CustomerLedgerModelTests {
+    /// ⌘V with a screenshot on the pasteboard attaches it; copied text is left to the text field.
+    @MainActor
+    func testPastedScreenshotAttachesAndTextDoesNot() throws {
+        try withModel { model, store, key in
+            model.addCustomer()
+            let id = try XCTUnwrap(model.selectedCustomerID)
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name("vault-ledger-test-\(UUID().uuidString)"))
+            defer { pasteboard.releaseGlobally() }
+
+            pasteboard.clearContents()
+            pasteboard.setString("just a note", forType: .string)
+            XCTAssertFalse(model.pasteCustomerFiles(from: pasteboard, to: id))
+            XCTAssertEqual(model.customer(id)?.attachments.count, 0)
+
+            let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            pasteboard.clearContents()
+            pasteboard.setData(png, forType: .png)
+            XCTAssertTrue(model.pasteCustomerFiles(from: pasteboard, to: id))
+
+            let files = try XCTUnwrap(model.customer(id)?.attachments)
+            XCTAssertEqual(files.count, 1)
+            XCTAssertTrue(files[0].filename.hasPrefix("Pasted image "))
+            XCTAssertEqual(try store.loadCustomerFile(id: files[0].id, key: key), png)
+            XCTAssertEqual(try store.loadCustomers(key: key).customers.first?.attachments.map(\.id), [files[0].id])
+        }
+    }
+
 }

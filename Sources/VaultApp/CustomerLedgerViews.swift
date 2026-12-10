@@ -168,6 +168,7 @@ private struct CustomerEditor: View {
     let id: UUID
     @FocusState private var nameFocused: Bool
     @State private var confirmDelete = false
+    @State private var removingFile: Attachment?
 
     var body: some View {
         if let customer = model.customer(id) {
@@ -203,6 +204,16 @@ private struct CustomerEditor: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Their details, context and \(customer.attachments.count) screenshot\(customer.attachments.count == 1 ? "" : "s") or files are removed for good.")
+            }
+            .confirmationDialog("Remove \(removingFile?.label.isEmpty == false ? removingFile!.label : removingFile?.filename ?? "this file")?",
+                                isPresented: Binding(get: { removingFile != nil }, set: { if !$0 { removingFile = nil } })) {
+                Button("Remove", role: .destructive) {
+                    if let file = removingFile { model.removeCustomerFile(file, from: id) }
+                    removingFile = nil
+                }
+                Button("Cancel", role: .cancel) { removingFile = nil }
+            } message: {
+                Text("The file is deleted for good. Use Save… first to keep a copy.")
             }
         }
     }
@@ -309,7 +320,7 @@ private struct CustomerEditor: View {
                             .font(.ui(10.5)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         textButton("Save…") { model.saveCustomerFileAs(attachment) }
-                        Button { model.removeCustomerFile(attachment, from: id) } label: {
+                        Button { removingFile = attachment } label: {
                             Image(systemName: "minus.circle").font(.system(size: 12))
                         }
                         .buttonStyle(.plain).foregroundStyle(.tertiary)

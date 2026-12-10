@@ -153,13 +153,16 @@ fileprivate struct SidebarEntry<Tile: View>: View {
                     .font(.ui(quiet ? 12 : 13, selected ? .medium : .regular))
                     .foregroundStyle(quiet && !selected ? Color.secondary : Color.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .truncationMode(.tail)
+                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 if !locked {
                     Text("\(count)")
                         .font(.ui(11, .medium))
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
+                        .fixedSize()
                 }
             }
             .padding(.horizontal, 8)
