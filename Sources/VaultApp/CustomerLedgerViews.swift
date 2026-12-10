@@ -67,7 +67,7 @@ struct CustomerList: View {
     private var searchField: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
-            TextField("Search customers", text: $model.customerSearchText)
+            TextField("Name, any Steam ID, tags…", text: $model.customerSearchText)
                 .textFieldStyle(.plain).font(.ui(12)).foregroundStyle(.primary)
             if !model.customerSearchText.isEmpty {
                 Button { model.customerSearchText = "" } label: {
@@ -167,6 +167,7 @@ private struct CustomerEditor: View {
     @EnvironmentObject var model: VaultModel
     let id: UUID
     @FocusState private var nameFocused: Bool
+    @FocusState private var focusedAlt: UUID?
     @State private var confirmDelete = false
     @State private var removingFile: Attachment?
 
@@ -179,6 +180,10 @@ private struct CustomerEditor: View {
                         sectionTitle("Details")
                         details(customer)
                         addDetailMenu
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionTitle("Alt accounts")
+                        alts(customer)
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         sectionTitle("Context")
@@ -236,13 +241,14 @@ private struct CustomerEditor: View {
     private func details(_ customer: Customer) -> some View {
         VStack(spacing: 0) {
             LedgerRow(label: "Steam") {
-                TextField("SteamID64 or profile link", text: model.customerBinding(id, \.steam, default: ""))
+                TextField("SteamID, STEAM_0:… or profile link", text: model.customerBinding(id, \.steam, default: ""))
                     .textFieldStyle(.plain).font(mono)
                 if let url = customer.steamProfileURL {
                     textButton("Open") { NSWorkspace.shared.open(url) }
                 }
                 if !customer.steam.isEmpty { textButton("Copy") { model.copyText(customer.steam) } }
             }
+            steamFormats(customer.steam)
             LedgerHairline()
             LedgerRow(label: "Discord") {
                 TextField("Username", text: model.customerBinding(id, \.discord, default: ""))
@@ -268,6 +274,107 @@ private struct CustomerEditor: View {
             }
         }
         .background(card)
+    }
+
+    /// The typed Steam ID in its other forms, each copied with a click. Also shows the ID was understood.
+    @ViewBuilder private func steamFormats(_ typed: String) -> some View {
+        if let id64 = SteamIdentity.id64(in: typed, bareAccountNumber: true), let formats = SteamIdentity.formats(id64) {
+            let shown = [String(id64), formats.steam2, formats.steam3]
+                .filter { $0.caseInsensitiveCompare(typed.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame }
+            HStack(spacing: 10) {
+                ForEach(shown, id: \.self) { text in
+                    Button(text) { model.copyText(text) }
+                        .buttonStyle(.plain).font(.custom("Menlo", size: 11)).foregroundStyle(.secondary)
+                        .help("Copy \(text)")
+                }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            .padding(.leading, 12 + 104 + 10).padding(.trailing, 12)
+            .padding(.top, -4).padding(.bottom, 8)
+        }
+    }
+
+    private func alts(_ customer: Customer) -> some View {
+        let linked = model.linkedCustomers(of: id)
+        let linkable = model.linkableCustomers(for: id)
+        return VStack(alignment: .leading, spacing: 8) {
+            if !customer.alts.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(customer.alts.enumerated()), id: \.element.id) { index, alt in
+                        if index > 0 { LedgerHairline() }
+                        altRow(alt)
+                    }
+                }
+                .background(card)
+            }
+            if !linked.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Also in your ledger as").font(.ui(11.5)).foregroundStyle(.secondary)
+                    ForEach(linked) { other in
+                        Button { model.openCustomer(other.id) } label: {
+                            HStack(spacing: 7) {
+                                CustomerInitial(customer: other, size: 20)
+                                Text(other.displayName).font(.ui(12.5, .medium)).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.teal.opacity(0.10)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open \(other.displayName): you saved a Steam account they share")
+                    }
+                }
+            }
+            HStack(spacing: 14) {
+                Button {
+                    let new = model.addCustomerAlt(to: id)
+                    DispatchQueue.main.async { focusedAlt = new }
+                } label: { Label("Add alt", systemImage: "plus") }
+                    .buttonStyle(.plain).foregroundStyle(Color.accentColor).font(.ui(12))
+                if !linkable.isEmpty {
+                    Menu {
+                        ForEach(linkable) { other in
+                            Button(other.displayName) { model.linkCustomer(other.id, to: id) }
+                        }
+                    } label: {
+                        Label("Link a customer", systemImage: "link")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .font(.ui(12))
+                    .foregroundStyle(Color.accentColor)
+                    .help("Add another customer's Steam account as this one's alt")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func altRow(_ alt: AltAccount) -> some View {
+        HStack(spacing: 10) {
+            TextField("Alt", text: altBinding(alt.id, \.note))
+                .textFieldStyle(.plain).font(.ui(12)).foregroundStyle(.secondary)
+                .frame(width: 104, alignment: .leading)
+            TextField("SteamID or profile link", text: altBinding(alt.id, \.steam))
+                .textFieldStyle(.plain).font(mono)
+                .focused($focusedAlt, equals: alt.id)
+            if let url = SteamIdentity.profileURL(alt.steam) {
+                textButton("Open") { NSWorkspace.shared.open(url) }
+            }
+            if !alt.steam.isEmpty { textButton("Copy") { model.copyText(alt.steam) } }
+            Button { model.removeCustomerAlt(alt.id, from: id) } label: {
+                Image(systemName: "minus.circle").font(.system(size: 12))
+            }
+            .buttonStyle(.plain).foregroundStyle(.tertiary)
+            .help("Remove this alt")
+        }
+        .frame(minHeight: 18)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var addDetailMenu: some View {
@@ -350,6 +457,15 @@ private struct CustomerEditor: View {
                 set: { value in
                     model.editCustomer(id) { c in
                         if let i = c.fields.firstIndex(where: { $0.id == fieldID }) { c.fields[i].value = value }
+                    }
+                })
+    }
+
+    private func altBinding(_ altID: UUID, _ path: WritableKeyPath<AltAccount, String>) -> Binding<String> {
+        Binding(get: { model.customer(id)?.alts.first { $0.id == altID }?[keyPath: path] ?? "" },
+                set: { value in
+                    model.editCustomer(id) { c in
+                        if let i = c.alts.firstIndex(where: { $0.id == altID }) { c.alts[i][keyPath: path] = value }
                     }
                 })
     }

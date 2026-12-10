@@ -172,3 +172,43 @@ extension CustomerLedgerModelTests {
     }
 
 }
+
+extension CustomerLedgerModelTests {
+    @MainActor
+    func testLinkingACustomerShowsOnBothAndRemovingTheAltTakesABackup() throws {
+        try withModel { model, store, key in
+            model.addCustomer()
+            let main = try XCTUnwrap(model.selectedCustomerID)
+            model.customerBinding(main, \.name, default: "").wrappedValue = "Main"
+            model.customerBinding(main, \.steam, default: "").wrappedValue = "76561198000000001"
+            model.addCustomer()
+            let alt = try XCTUnwrap(model.selectedCustomerID)
+            model.customerBinding(alt, \.name, default: "").wrappedValue = "Alt"
+            model.customerBinding(alt, \.steam, default: "").wrappedValue = "[U:1:22202]"
+
+            XCTAssertEqual(model.linkableCustomers(for: main).map(\.name), ["Alt"])
+            model.linkCustomer(alt, to: main)
+            XCTAssertEqual(model.customer(main)?.alts.map(\.note), ["Alt"])
+            XCTAssertEqual(model.linkedCustomers(of: main).map(\.name), ["Alt"])
+            XCTAssertEqual(model.linkedCustomers(of: alt).map(\.name), ["Main"])
+            XCTAssertEqual(model.linkableCustomers(for: main), [])
+            XCTAssertEqual(try store.loadCustomers(key: key).customers.first { $0.id == main }?.alts.map(\.steam), ["[U:1:22202]"])
+
+            model.customerSearchText = "STEAM_0:0:11101"
+            XCTAssertEqual(Set(model.filteredCustomers.map(\.name)), ["Main", "Alt"])
+            model.customerSearchText = "Main"
+            model.openCustomer(alt)
+            XCTAssertEqual(model.selectedCustomerID, alt)
+            XCTAssertEqual(model.customerSearchText, "", "jumping to a customer the search hides clears it")
+
+            let added = try XCTUnwrap(model.addCustomerAlt(to: alt))
+            XCTAssertEqual(model.customer(alt)?.alts.map(\.id), [added])
+            let backups = { (try? FileManager.default.contentsOfDirectory(atPath: store.backupsDirectory.path))?
+                .filter { $0.hasPrefix("customers-") }.count ?? 0 }
+            let before = backups()
+            model.removeCustomerAlt(added, from: alt)
+            XCTAssertEqual(model.customer(alt)?.alts, [])
+            XCTAssertEqual(backups(), before + 1, "removing an alt takes a backup first")
+        }
+    }
+}

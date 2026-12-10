@@ -83,6 +83,7 @@ extension VaultModel {
         change(&customer)
         guard customer != ledger.customers[i] else { return }
         let removesDetail = customer.fields.count < ledger.customers[i].fields.count
+            || customer.alts.count < ledger.customers[i].alts.count
         customer.updatedAt = Date()
         ledger.customers[i] = customer
         persistCustomers(ledger, removal: removesDetail)
@@ -92,6 +93,53 @@ extension VaultModel {
     func customerBinding<Value>(_ id: UUID, _ path: WritableKeyPath<Customer, Value>, default fallback: Value) -> Binding<Value> {
         Binding(get: { [weak self] in self?.customer(id)?[keyPath: path] ?? fallback },
                 set: { [weak self] value in self?.editCustomer(id) { $0[keyPath: path] = value } })
+    }
+
+    // MARK: Alt accounts and links
+
+    /// Adds an empty alt row and returns its id, so the editor can put the cursor in it.
+    @discardableResult
+    func addCustomerAlt(to id: UUID) -> UUID? {
+        guard customer(id) != nil else { return nil }
+        let alt = AltAccount()
+        editCustomer(id) { $0.alts.append(alt) }
+        return customer(id)?.alts.contains { $0.id == alt.id } == true ? alt.id : nil
+    }
+
+    func removeCustomerAlt(_ altID: UUID, from id: UUID) {
+        editCustomer(id) { $0.alts.removeAll { $0.id == altID } }
+    }
+
+    /// Lists another customer's main Steam account as an alt of this one, named after them.
+    /// The link then shows on both customers.
+    func linkCustomer(_ otherID: UUID, to id: UUID) {
+        guard otherID != id, let other = customer(otherID) else { return }
+        let steam = other.steam.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !SteamIdentity.keys(in: steam, bareAccountNumber: true).isEmpty else { return }
+        editCustomer(id) { $0.alts.append(AltAccount(note: other.displayName, steam: steam)) }
+    }
+
+    /// Customers sharing a Steam account with this one, by name.
+    func linkedCustomers(of id: UUID) -> [Customer] {
+        (customerLedger?.linkedCustomers(to: id) ?? []).sorted {
+            $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+        }
+    }
+
+    /// Customers that can still be linked: they have a Steam ID and are not linked yet.
+    func linkableCustomers(for id: UUID) -> [Customer] {
+        let linked = Set(linkedCustomers(of: id).map(\.id))
+        return customers.filter {
+            $0.id != id && !linked.contains($0.id)
+                && !SteamIdentity.keys(in: $0.steam, bareAccountNumber: true).isEmpty
+        }
+    }
+
+    /// Jumps to a linked customer. The search is cleared only if it hides them.
+    func openCustomer(_ id: UUID) {
+        guard customer(id) != nil else { return }
+        if !filteredCustomers.contains(where: { $0.id == id }) { customerSearchText = "" }
+        selectedCustomerID = id
     }
 
     /// Deletes the customer and their screenshots for good.

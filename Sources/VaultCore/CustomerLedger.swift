@@ -14,14 +14,16 @@ public struct Customer: Codable, Equatable, Identifiable, Sendable {
     public var fields: [Field]
     public var notes: String
     public var attachments: [Attachment]
+    /// Other Steam accounts the same person uses.
+    public var alts: [AltAccount]
     public var createdAt: Date
     public var updatedAt: Date
 
     public init(id: UUID = UUID(), name: String, steam: String = "", discord: String = "", tags: String = "",
-                fields: [Field] = [], notes: String = "", attachments: [Attachment] = [],
+                fields: [Field] = [], notes: String = "", attachments: [Attachment] = [], alts: [AltAccount] = [],
                 createdAt: Date = Date(), updatedAt: Date = Date()) {
         self.id = id; self.name = name; self.steam = steam; self.discord = discord; self.tags = tags
-        self.fields = fields; self.notes = notes; self.attachments = attachments
+        self.fields = fields; self.notes = notes; self.attachments = attachments; self.alts = alts
         self.createdAt = createdAt; self.updatedAt = updatedAt
     }
 
@@ -36,6 +38,7 @@ public struct Customer: Codable, Equatable, Identifiable, Sendable {
         fields = try c.decodeIfPresent([Field].self, forKey: .fields) ?? []
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+        alts = try c.decodeIfPresent([AltAccount].self, forKey: .alts) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date(timeIntervalSince1970: 0)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
     }
@@ -49,32 +52,71 @@ public struct Customer: Codable, Equatable, Identifiable, Sendable {
         tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// Case-insensitive match on everything typed about the customer.
+    /// Every word of the query has to be somewhere in what was typed about the customer,
+    /// case-insensitive. A Steam ID in any form also finds the customer whose main account,
+    /// alt, trade link, details or context name the same account in another form.
     public func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return true }
+        var mentioned: Set<String>?
+        func namesSteamAccount(_ text: String) -> Bool {
+            let wanted = SteamIdentity.keys(in: text, bareAccountNumber: true)
+            guard !wanted.isEmpty else { return false }
+            if mentioned == nil { mentioned = mentionedSteamKeys }
+            return !wanted.isDisjoint(with: mentioned!)
+        }
         let haystack = [name, steam, discord, tags, notes] + fields.map(\.value) + attachments.map(\.label)
-        return haystack.contains { $0.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            + alts.flatMap { [$0.note, $0.steam] }
+        return q.split(whereSeparator: \.isWhitespace).allSatisfy { word in
+            haystack.contains { $0.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+                || namesSteamAccount(String(word))
+        }
     }
 
-    /// Opens the Steam field in a browser: a SteamID64 becomes its profile link, a typed link opens as is.
-    public var steamProfileURL: URL? {
-        let s = steam.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.count == 17, s.hasPrefix("7656"), s.allSatisfy(\.isASCIIDigit) {
-            return URL(string: "https://steamcommunity.com/profiles/\(s)")
+    /// The Steam accounts this person is: main, alts and trade links. Two customers
+    /// sharing one of these are linked. Other details and the context are left out,
+    /// so a middleman or a scammer named in the notes never links two people.
+    public var steamKeys: Set<String> {
+        var keys = SteamIdentity.keys(in: steam, bareAccountNumber: true)
+        for alt in alts { keys.formUnion(SteamIdentity.keys(in: alt.steam, bareAccountNumber: true)) }
+        for field in fields where field.label.lowercased().contains("trade") {
+            keys.formUnion(SteamIdentity.keys(in: field.value))
         }
-        if s.lowercased().hasPrefix("steamcommunity.com/") { return URL(string: "https://" + s) }
-        guard let url = URL(string: s), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              url.host?.isEmpty == false else { return nil }
-        return url
+        return keys
     }
+
+    /// Every Steam account named anywhere on the customer, for search.
+    private var mentionedSteamKeys: Set<String> {
+        var keys = steamKeys
+        for text in fields.map(\.value) + [notes] { keys.formUnion(SteamIdentity.keys(in: text)) }
+        return keys
+    }
+
+    /// Opens the Steam field in a browser: any form of Steam ID becomes its profile link.
+    public var steamProfileURL: URL? { SteamIdentity.profileURL(steam) }
 
     /// Extra details a customer can get beyond Steam, Discord and tags.
-    public static let detailPresets = ["Telegram", "Email", "Trade URL", "Wallet address", "Website", "Real name", "Country"]
+    public static let detailPresets = ["Telegram", "Trade URL", "Wallet address", "IP address"]
 }
 
-private extension Character {
-    var isASCIIDigit: Bool { ("0"..."9").contains(self) }
+/// Another Steam account the customer uses.
+public struct AltAccount: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    /// What it is, e.g. "trade bot". Shown where a detail's label goes.
+    public var note: String
+    /// SteamID64 or a profile link, as typed.
+    public var steam: String
+
+    public init(id: UUID = UUID(), note: String = "", steam: String = "") {
+        self.id = id; self.note = note; self.steam = steam
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        steam = try c.decodeIfPresent(String.self, forKey: .steam) ?? ""
+    }
 }
 
 /// The customer ledger: its own sealed file (customers.bin) beside vault.bin,
@@ -95,6 +137,13 @@ public struct CustomerLedger: Codable, Equatable, Sendable {
     }
 
     public var fileIDs: Set<UUID> { Set(customers.flatMap(\.attachments).map(\.id)) }
+
+    /// Other customers who share a Steam account with this one, whichever side lists it
+    /// as an alt, so the link shows on both of them.
+    public func linkedCustomers(to id: UUID) -> [Customer] {
+        guard let mine = customers.first(where: { $0.id == id })?.steamKeys, !mine.isEmpty else { return [] }
+        return customers.filter { $0.id != id && !$0.steamKeys.isDisjoint(with: mine) }
+    }
 }
 
 extension VaultStore {

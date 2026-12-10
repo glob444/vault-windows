@@ -116,3 +116,98 @@ extension CustomerLedgerTests {
         XCTAssertEqual(try customerBackups(store).count, 2)
     }
 }
+
+/// Public example account: 76561197960287930 = STEAM_0:0:11101 = [U:1:22202].
+final class SteamIdentityTests: XCTestCase {
+    private let id: UInt64 = 76561197960287930
+
+    func testEveryFormReadsAsTheSameAccount() {
+        for text in ["76561197960287930", " https://steamcommunity.com/profiles/76561197960287930/ ",
+                     "steamcommunity.com/profiles/76561197960287930/inventory", "STEAM_0:0:11101", "steam_1:0:11101",
+                     "[U:1:22202]", "U:1:22202", "https://steamcommunity.com/tradeoffer/new/?partner=22202&token=AbCd1234"] {
+            XCTAssertEqual(SteamIdentity.id64(in: text), id, text)
+        }
+        XCTAssertEqual(SteamIdentity.id64(in: "22202", bareAccountNumber: true), id)
+        XCTAssertNil(SteamIdentity.id64(in: "22202"), "plain digits are an account number only where a Steam ID is expected")
+    }
+
+    func testOtherFormsOfTheAccount() throws {
+        let formats = try XCTUnwrap(SteamIdentity.formats(id))
+        XCTAssertEqual(formats.steam2, "STEAM_0:0:11101")
+        XCTAssertEqual(formats.steam3, "[U:1:22202]")
+        XCTAssertEqual(formats.accountNumber, 22202)
+        XCTAssertEqual(SteamIdentity.id64(in: formats.steam2), id)
+        XCTAssertEqual(SteamIdentity.formats(76561197960287931)?.steam2, "STEAM_0:1:11101")
+    }
+
+    func testThingsThatAreNotSteamIDs() {
+        for text in ["", "hello", "12345678901234567", "76561197960265728", "STEAM_0:2:5", "185.220.101.4",
+                     "0xab76561197960287930cd", "order 765611979602879301", "99999999999"] {
+            XCTAssertNil(SteamIdentity.id64(in: text, bareAccountNumber: true), text)
+        }
+    }
+
+    func testCustomLinksAreTheirOwnKey() {
+        XCTAssertEqual(SteamIdentity.keys(in: "https://steamcommunity.com/id/Some_Trader/"), ["id:some_trader"])
+        XCTAssertEqual(SteamIdentity.keys(in: "steamcommunity.com/id/some_trader"), ["id:some_trader"])
+        XCTAssertEqual(SteamIdentity.profileURL("steamcommunity.com/id/Some_Trader")?.absoluteString,
+                       "https://steamcommunity.com/id/Some_Trader")
+        XCTAssertEqual(SteamIdentity.profileURL("STEAM_0:0:11101")?.absoluteString,
+                       "https://steamcommunity.com/profiles/76561197960287930")
+        XCTAssertEqual(SteamIdentity.profileURL("https://steamcommunity.com/tradeoffer/new/?partner=22202&token=x")?.absoluteString,
+                       "https://steamcommunity.com/profiles/76561197960287930")
+    }
+}
+
+extension CustomerLedgerTests {
+    func testSearchFindsTheCustomerByAnyFormOfTheirSteamID() {
+        let saved = [Customer(name: "A", steam: "STEAM_0:0:11101"),
+                     Customer(name: "B", steam: "https://steamcommunity.com/profiles/76561197960287930"),
+                     Customer(name: "C", steam: "22202"),
+                     Customer(name: "D", alts: [AltAccount(note: "trade bot", steam: "[U:1:22202]")]),
+                     Customer(name: "E", fields: [Field(label: "Trade URL", value: "https://steamcommunity.com/tradeoffer/new/?partner=22202&token=x")]),
+                     Customer(name: "F", notes: "paid for 76561197960287930's keys")]
+        for query in ["76561197960287930", "STEAM_0:0:11101", "STEAM_1:0:11101", "[U:1:22202]", "22202",
+                      "https://steamcommunity.com/profiles/76561197960287930/", "steamcommunity.com/tradeoffer/new/?partner=22202"] {
+            for customer in saved { XCTAssertTrue(customer.matches(query), "\(customer.name) by \(query)") }
+        }
+        for customer in saved { XCTAssertFalse(customer.matches("[U:1:22203]"), customer.name) }
+        XCTAssertTrue(saved[3].matches("trade bot"))
+    }
+
+    func testEveryWordHasToMatch() {
+        let customer = Customer(name: "John", steam: "76561197960287930", tags: "vip, repeat buyer")
+        XCTAssertTrue(customer.matches("john vip"))
+        XCTAssertTrue(customer.matches("VIP  john"))
+        XCTAssertTrue(customer.matches("john [U:1:22202]"))
+        XCTAssertFalse(customer.matches("john scammer"))
+        XCTAssertFalse(customer.matches("STEAM_0:0:11101 zzz"))
+        XCTAssertFalse(customer.matches("[U:1:22202] scammer"))
+    }
+
+    func testSharedSteamAccountLinksBothWays() {
+        let main = Customer(name: "Main", steam: "76561198000000001", alts: [AltAccount(steam: "STEAM_0:0:11101")])
+        let alt = Customer(name: "Alt", steam: "https://steamcommunity.com/profiles/76561197960287930")
+        let trader = Customer(name: "Trader", fields: [Field(label: "Trade URL", value: "https://steamcommunity.com/tradeoffer/new/?partner=22202&token=x")])
+        let other = Customer(name: "Other", steam: "76561198000000002")
+        let mentions = Customer(name: "Mentions", steam: "76561198000000003",
+                                fields: [Field(label: "Middleman", value: "76561197960287930"), Field(label: "IP address", value: "22202")],
+                                notes: "scammed by [U:1:22202]")
+        let ledger = CustomerLedger(customers: [main, alt, trader, other, mentions])
+        XCTAssertEqual(ledger.linkedCustomers(to: main.id).map(\.name), ["Alt", "Trader"])
+        XCTAssertEqual(ledger.linkedCustomers(to: alt.id).map(\.name), ["Main", "Trader"])
+        XCTAssertEqual(ledger.linkedCustomers(to: other.id), [])
+        XCTAssertEqual(ledger.linkedCustomers(to: mentions.id), [], "details other than a trade link and the context never link")
+    }
+
+    func testOlderCustomerWithoutAltsStillOpens() throws {
+        let json = Data(#"{"customers":[{"id":"\#(UUID().uuidString)","name":"Old","steam":"STEAM_0:0:11101"}]}"#.utf8)
+        let customer = try XCTUnwrap(JSONDecoder().decode(CustomerLedger.self, from: json).customers.first)
+        XCTAssertEqual(customer.alts, [])
+        XCTAssertEqual(customer.steamKeys, ["64:76561197960287930"])
+    }
+
+    func testDetailChoicesAreTheOnesInUse() {
+        XCTAssertEqual(Customer.detailPresets, ["Telegram", "Trade URL", "Wallet address", "IP address"])
+    }
+}
