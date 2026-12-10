@@ -496,7 +496,7 @@ private struct CustomerEditor: View {
 }
 
 /// Decrypts and decodes one screenshot once, not on every keystroke in the editor.
-/// Click it to see it full size.
+/// Click it to open it in the zoomable viewer.
 private struct CustomerImagePreview: View {
     @EnvironmentObject var model: VaultModel
     let attachment: Attachment
@@ -510,8 +510,8 @@ private struct CustomerImagePreview: View {
                     .frame(maxHeight: 180)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .onTapGesture { enlarged = true }
-                    .help("Click to see full size")
-                    .sheet(isPresented: $enlarged) { EnlargedScreenshot(image: image, title: attachment.label) }
+                    .help("Click to open it and zoom in")
+                    .sheet(isPresented: $enlarged) { ImageViewerSheet(image: image, title: attachment.label) }
             } else {
                 Color.clear.frame(height: 1)
             }
@@ -519,25 +519,6 @@ private struct CustomerImagePreview: View {
         .task(id: attachment.id) {
             image = model.customerFileData(attachment).flatMap { NSImage(data: $0) }
         }
-    }
-}
-
-private struct EnlargedScreenshot: View {
-    let image: NSImage
-    let title: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(title).font(.ui(13, .semibold)).lineLimit(1)
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            Image(nsImage: image).resizable().scaledToFit()
-                .frame(maxWidth: min(max(image.size.width, 320), 1100), maxHeight: min(max(image.size.height, 200), 760))
-        }
-        .padding(16)
     }
 }
 
