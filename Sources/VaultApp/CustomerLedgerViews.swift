@@ -434,7 +434,9 @@ private struct CustomerEditor: View {
                         .help("Remove \(attachment.filename)")
                     }
                     if Self.isImage(attachment.filename) {
-                        CustomerImagePreview(attachment: attachment)
+                        ZoomablePicture(id: attachment.id, title: attachment.label.isEmpty ? attachment.filename : attachment.label) {
+                            model.customerFileData(attachment).flatMap { NSImage(data: $0) }
+                        }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -492,33 +494,6 @@ private struct CustomerEditor: View {
     }
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(.plain).font(.ui(11.5, .medium)).foregroundStyle(Color.accentColor)
-    }
-}
-
-/// Decrypts and decodes one screenshot once, not on every keystroke in the editor.
-/// Click it to open it in the zoomable viewer.
-private struct CustomerImagePreview: View {
-    @EnvironmentObject var model: VaultModel
-    let attachment: Attachment
-    @State private var image: NSImage?
-    @State private var enlarged = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let image {
-                Image(nsImage: image).resizable().scaledToFit()
-                    .frame(maxHeight: 180)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .onTapGesture { enlarged = true }
-                    .help("Click to open it and zoom in")
-                    .sheet(isPresented: $enlarged) { ImageViewerSheet(image: image, title: attachment.label) }
-            } else {
-                Color.clear.frame(height: 1)
-            }
-        }
-        .task(id: attachment.id) {
-            image = model.customerFileData(attachment).flatMap { NSImage(data: $0) }
-        }
     }
 }
 

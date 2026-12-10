@@ -312,9 +312,10 @@ struct AccountEditor: View {
                         .buttonStyle(.plain).foregroundStyle(.tertiary)
                         .help("Remove attachment")
                     }
-                    if isImage(att.filename), let data = model.attachmentData(att), let img = NSImage(data: data) {
-                        Image(nsImage: img).resizable().scaledToFit().frame(maxHeight: 140)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    if isImage(att.filename) {
+                        ZoomablePicture(id: att.id, title: att.label.isEmpty ? att.filename : att.label, maxHeight: 140) {
+                            model.attachmentData(att).flatMap { NSImage(data: $0) }
+                        }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)

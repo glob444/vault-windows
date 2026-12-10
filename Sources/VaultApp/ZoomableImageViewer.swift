@@ -49,6 +49,33 @@ enum ImageZoom {
     }
 }
 
+/// A screenshot thumbnail, decrypted and decoded once rather than on every keystroke in the
+/// editor around it. Click it to open it in the zoomable viewer.
+struct ZoomablePicture: View {
+    let id: UUID
+    let title: String
+    var maxHeight: CGFloat = 180
+    let load: () -> NSImage?
+    @State private var image: NSImage?
+    @State private var enlarged = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(maxHeight: maxHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .onTapGesture { enlarged = true }
+                    .help("Click to open it and zoom in")
+                    .sheet(isPresented: $enlarged) { ImageViewerSheet(image: image, title: title) }
+            } else {
+                Color.clear.frame(height: 1)
+            }
+        }
+        .task(id: id) { image = load() }
+    }
+}
+
 /// A picture in a sheet that zooms: pinch, ⌘ or ⌥ scroll, double-click, the buttons or ⌘= ⌘− ⌘0 ⌘9.
 /// Drag or scroll to move around a zoomed picture.
 struct ImageViewerSheet: View {
