@@ -2,6 +2,8 @@
 .build/
 build/
 *.app/
+# On a case-insensitive checkout the rule above also matches the Windows app project folder.
+!/windows/src/Vault.App/
 *.xcodeproj
 .swiftpm/
 node_modules/
