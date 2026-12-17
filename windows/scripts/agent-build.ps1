@@ -112,6 +112,9 @@ foreach ($asset in @('Resources\TF2Utility\node_modules', '.build\tf2-runtime'))
 Write-Host "Snapshot: $snap  (HEAD $($sha.Substring(0, 8)) + $($Own.Count) owned path(s))"
 if ($PrepareOnly) { exit 0 }
 
+# From here on only native tools run. Windows PowerShell turns each of their stderr lines into an error
+# record, which 'Stop' would treat as fatal and cut the test output short; exit codes are checked instead.
+$ErrorActionPreference = 'Continue'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:MSBUILDDISABLENODEREUSE = '1'

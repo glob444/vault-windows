@@ -102,3 +102,55 @@ public sealed class ValueSetTests
         Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<ValueSet<string>>("{}"));
     }
 }
+
+public sealed class VaultJsonSwiftLeniencyTests
+{
+    private sealed record Sample
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("count")] public required int Count { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("big")] public ulong? Big { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("limit"), SwiftDefault] public int Limit { get; init; } = 7;
+        [System.Text.Json.Serialization.JsonPropertyName("name"), SwiftDefault] public string Name { get; init; } = "none";
+        [System.Text.Json.Serialization.JsonPropertyName("flag"), SwiftDefault] public bool Flag { get; init; } = true;
+        [System.Text.Json.Serialization.JsonPropertyName("items"), SwiftDefault] public ValueList<string> Items { get; init; } = ["x"];
+    }
+
+    [Fact]
+    public void WholeNumbersInAnyNotationDecodeAsIntegers()
+    {
+        Assert.Equal(1, VaultJson.Decode<Sample>("{\"count\":1.0}").Count);
+        Assert.Equal(1000, VaultJson.Decode<Sample>("{\"count\":1e3}").Count);
+        Assert.Equal(-2, VaultJson.Decode<Sample>("{\"count\":-2.000}").Count);
+        Assert.Equal(ulong.MaxValue, VaultJson.Decode<Sample>("{\"count\":0,\"big\":18446744073709551615}").Big);
+        Assert.Equal(int.MinValue, VaultJson.Decode<Sample>("{\"count\":-2147483648}").Count);
+        foreach (var bad in new[] { "1.5", "2147483648", "-2147483649", "1e10", "\"1\"", "true", "null", "1e400" })
+        {
+            Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<Sample>("{\"count\":" + bad + "}"));
+        }
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<Sample>("{\"count\":0,\"big\":-1}"));
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<Sample>("{\"count\":0,\"big\":18446744073709551616}"));
+        Assert.Equal("{\"count\":-5,\"flag\":true,\"items\":[\"x\"],\"limit\":7,\"name\":\"none\"}", VaultJson.EncodeToString(new Sample { Count = -5 }, sortedKeys: true));
+    }
+
+    [Fact]
+    public void AnExplicitNullKeepsTheSwiftDefault()
+    {
+        var value = VaultJson.Decode<Sample>("{\"count\":1,\"limit\":null,\"name\":null,\"flag\":null,\"items\":null}");
+        Assert.Equal(new Sample { Count = 1 }, value);
+        var set = VaultJson.Decode<Sample>("{\"count\":1,\"limit\":0,\"name\":\"\",\"flag\":false,\"items\":[]}");
+        Assert.Equal(new Sample { Count = 1, Limit = 0, Name = "", Flag = false, Items = [] }, set);
+        // A null on one property must not leak into the next one.
+        var mixed = VaultJson.Decode<Sample>("{\"limit\":null,\"count\":3,\"flag\":false}");
+        Assert.Equal(new Sample { Count = 3, Flag = false }, mixed);
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<Sample>("{\"count\":null}"));
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<Sample>("{\"count\":1,\"limit\":\"x\"}"));
+    }
+
+    [Fact]
+    public void NullElementsAreRejected()
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<ValueList<string>>("[null]"));
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<ValueList<Sample>>("[null]"));
+        Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<ValueDictionary<string, string>>("{\"a\":null}"));
+    }
+}

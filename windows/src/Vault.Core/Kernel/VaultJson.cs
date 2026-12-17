@@ -311,6 +311,14 @@ public static class VaultJson
             TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ApplySwiftSemantics } },
         };
         options.Converters.Add(new GuidConverter());
+        options.Converters.Add(new IntegerConverter<int>());
+        options.Converters.Add(new IntegerConverter<long>());
+        options.Converters.Add(new IntegerConverter<uint>());
+        options.Converters.Add(new IntegerConverter<ulong>());
+        options.Converters.Add(new IntegerConverter<short>());
+        options.Converters.Add(new IntegerConverter<ushort>());
+        options.Converters.Add(new IntegerConverter<byte>());
+        options.Converters.Add(new IntegerConverter<sbyte>());
         options.Converters.Add(new DateConverter(dates));
         options.Converters.Add(new ValueBytesConverter());
         options.Converters.Add(new SwiftEnumConverterFactory());
@@ -334,9 +342,92 @@ public static class VaultJson
                 throw new VaultJsonContractException(
                     $"{info.Type.FullName}.{property.Name} must carry [JsonPropertyName(\"swiftKey\")], or [JsonIgnore] if Swift does not encode it.");
             }
-            if (property.Set is not null && !property.IsSetNullable && !attributes.IsDefined(typeof(SwiftDefaultAttribute), inherit: true))
+            if (attributes.IsDefined(typeof(SwiftDefaultAttribute), inherit: true))
+            {
+                // decodeIfPresent(...) ?? default: an explicit null counts as a missing key, so the default stays.
+                if (property.Set is { } set)
+                {
+                    if (property.PropertyType.IsValueType && Nullable.GetUnderlyingType(property.PropertyType) is null)
+                    {
+                        property.CustomConverter = (JsonConverter)Activator.CreateInstance(typeof(NullAsMissingConverter<>).MakeGenericType(property.PropertyType))!;
+                        property.Set = (target, value) => { if (!NullAsMissing.Consume()) set(target, value); };
+                    }
+                    else
+                    {
+                        property.IsSetNullable = true;
+                        property.Set = (target, value) => { if (value is not null) set(target, value); };
+                    }
+                }
+            }
+            else if (property.Set is not null && !property.IsSetNullable)
+            {
                 property.IsRequired = true;
+            }
         }
+    }
+
+    /// The value read for a [SwiftDefault] value-type property was null: the setter must leave the default alone.
+    /// The converter and the setter run back to back on one thread, so a thread-static flag carries the fact across.
+    private static class NullAsMissing
+    {
+        [ThreadStatic] private static bool wasNull;
+        public static void Mark() => wasNull = true;
+        public static bool Consume()
+        {
+            var value = wasNull;
+            wasNull = false;
+            return value;
+        }
+    }
+
+    private sealed class NullAsMissingConverter<T> : JsonConverter<T> where T : struct
+    {
+        public override bool HandleNull => true;
+
+        public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.Null) return JsonSerializer.Deserialize<T>(ref reader, options);
+            NullAsMissing.Mark();
+            return default;
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);
+    }
+
+    /// Swift's JSONDecoder reads an integer from any JSON number whose value is a whole number in range:
+    /// first as digits, and failing that through a Double (so 1.0 and 1e3 are accepted, 1.5 is not).
+    private sealed class IntegerConverter<T> : JsonConverter<T> where T : struct, System.Numerics.IBinaryInteger<T>, System.Numerics.IMinMaxValue<T>
+    {
+        public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.Number) throw new JsonException($"Expected to decode {typeof(T).Name} but found another type instead.");
+            if (reader.TryGetInt64(out var signed))
+            {
+                try { return T.CreateChecked(signed); }
+                catch (OverflowException) { throw NotRepresentable(); }
+            }
+            if (reader.TryGetUInt64(out var unsigned))
+            {
+                try { return T.CreateChecked(unsigned); }
+                catch (OverflowException) { throw NotRepresentable(); }
+            }
+            if (!reader.TryGetDouble(out var number) || !double.IsFinite(number) || number != Math.Truncate(number)) throw NotRepresentable();
+            // Compare in double: both bounds of every type here are exact or round outward, and the casts below are checked again.
+            if (number < (double)(Int128)long.MinValue || number >= 18446744073709551616.0) throw NotRepresentable();
+            try { return number < 0 ? T.CreateChecked((long)number) : T.CreateChecked((ulong)number); }
+            catch (OverflowException) { throw NotRepresentable(); }
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+        {
+            if (T.IsNegative(value)) writer.WriteNumberValue(long.CreateChecked(value));
+            else writer.WriteNumberValue(ulong.CreateChecked(value));
+        }
+
+        public override T ReadAsPropertyName(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            throw new NotSupportedException("Integer-keyed dictionaries are not encoded as JSON objects by Swift.");
+
+        private static JsonException NotRepresentable() => new($"Number is not representable in Swift as {typeof(T).Name}.");
     }
 
     private sealed class GuidConverter : JsonConverter<Guid>
@@ -456,8 +547,9 @@ public static class VaultJson
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
             {
                 var item = JsonSerializer.Deserialize<T>(ref reader, options);
-                if (item is null && default(T) is not null) throw new JsonException("Expected a value but found null instead.");
-                items.Add(item!);
+                // Swift arrays of optionals are not used in Vault's models: a null element is always an error there.
+                if (item is null) throw new JsonException("Expected a value but found null instead.");
+                items.Add(item);
             }
             return items.ToValueList();
         }
@@ -526,8 +618,8 @@ public static class VaultJson
                 var key = reader.GetString()!;
                 _ = reader.Read();
                 var item = JsonSerializer.Deserialize<TValue>(ref reader, options);
-                if (item is null && default(TValue) is not null) throw new JsonException("Expected a value but found null instead.");
-                items[key] = item!;
+                if (item is null) throw new JsonException("Expected a value but found null instead.");
+                items[key] = item;
             }
             return items.ToValueDictionary();
         }

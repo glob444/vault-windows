@@ -127,6 +127,10 @@ Vaults, exports and archives must open on both systems. All JSON goes through `V
   `options` you were given. This is the only place that calls `JsonSerializer` directly. Note that
   `try? container.decode(...)` swallows a wrong type as well as a missing key, while
   `try container.decodeIfPresent(...)` still throws on a wrong type.
+- A null element in a `ValueList`, `ValueSet` or `ValueDictionary` always fails to decode, as for a
+  Swift array of non-optionals. A whole number written as `1.0` or `1e3` decodes into an integer,
+  as in Swift. On a `[SwiftDefault]` property an explicit `null` keeps the default, as
+  `decodeIfPresent` does.
 - Look at how each Swift `JSONEncoder`/`JSONDecoder` is configured and pass the same options:
   `VaultJson.Encode(value, JsonDateStrategy.Iso8601, sortedKeys: true)`. Swift's default date
   strategy is a number (`DeferredToDate`), and that is the default here too.
@@ -219,7 +223,9 @@ rejects culture-dependent calls. Still:
 | `components(separatedBy:)` | Plain `Split` (keeps empty pieces). |
 | `trimmingCharacters(in: .whitespacesAndNewlines)` | `Trim()`. |
 | `String(format: "%02x", b)` | `b.ToString("x2", CultureInfo.InvariantCulture)`. |
-| NSRegularExpression / `.regularExpression` | `Regex` with `RegexOptions.CultureInvariant`. `\d`, `\w` and `\s` match Unicode in both; `$` also matches before a final newline in both. Use `[GeneratedRegex]`. |
+| NSRegularExpression / `.regularExpression` | `Regex` with `RegexOptions.CultureInvariant`. `\d`, `\w` and `\s` match Unicode in both; Write Swift's `$` as `\z`: the Swift tests require a value with a trailing newline to be rejected (`validAccountName("a\n")` is false), and .NET's `$` would accept it. Use `[GeneratedRegex]`. |
+| `localizedStandardCompare` | `NaturalOrder.Compare` (`Model/NaturalOrder.cs`). |
+| `URLComponents(string:)`, `URL(string:)` strictness | `SwiftURLComponents` (`Model/SwiftURLComponents.cs`). |
 | Sorting strings with `<` | `StringComparer.Ordinal`. Swift compares Unicode scalars; ordinal UTF-16 agrees for text without surrogate pairs. |
 
 Text shown to the user that formats a date or number for reading uses `UserCulture.Current`
