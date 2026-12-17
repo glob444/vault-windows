@@ -28,7 +28,33 @@ basicConstraints=critical,CA:TRUE
 keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign
 """)
 cert, key = root / "cert.pem", root / "key.pem"
-subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config", str(config), "-keyout", str(key), "-out", str(cert)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+def find_openssl():
+    """The system OpenSSL. On Windows: the one on PATH, else the one that Git for Windows ships."""
+    if os.name != "nt":
+        return "/usr/bin/openssl"
+    import shutil
+    candidates = [shutil.which("openssl")]
+    git_roots = []
+    try:
+        # "<Git>/mingw64/libexec/git-core" -> "<Git>"
+        exec_path = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout.strip()
+        if exec_path:
+            git_roots.append(Path(exec_path).parents[2])
+    except (OSError, subprocess.CalledProcessError, IndexError):
+        pass
+    for variable in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LocalAppData"):
+        folder = os.environ.get(variable)
+        if folder:
+            git_roots.append(Path(folder) / ("Programs/Git" if variable == "LocalAppData" else "Git"))
+    for git_root in git_roots:
+        candidates += [git_root / "usr" / "bin" / "openssl.exe", git_root / "mingw64" / "bin" / "openssl.exe"]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return str(candidate)
+    sys.exit("proxy_server.py: openssl.exe was not found. Install Git for Windows, or put OpenSSL on PATH.")
+
+subprocess.run([find_openssl(), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config", str(config), "-keyout", str(key), "-out", str(cert)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(cert, key)
 log_lock = threading.Lock()
