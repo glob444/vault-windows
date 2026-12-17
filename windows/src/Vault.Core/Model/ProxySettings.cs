@@ -147,8 +147,8 @@ public sealed record ProxySettings
     /// Gives every listed account without a port the lowest free one. A port
     /// already given never moves, so no existing route changes. Ports outside
     /// the range are given again only when <paramref name="renumber"/> is set (the range was edited).
-    /// <para>Swift's <c>mutating func assignPorts</c>: returns the updated settings. As in Swift, the ports
-    /// assigned before the range ran out are lost with the thrown error, because the caller never receives them.</para>
+    /// <para>Swift's <c>mutating func assignPorts</c>: returns the updated settings. When the range runs out it throws <see cref="ProxyPortsExhausted"/>, whose <c>Partial</c> holds the ports
+    /// assigned up to that point: in Swift the caller's variable keeps them too.</para>
     /// </summary>
     public ProxySettings AssignPorts(IEnumerable<Guid> ids, bool renumber = false)
     {

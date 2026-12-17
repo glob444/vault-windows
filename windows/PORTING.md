@@ -221,7 +221,7 @@ rejects culture-dependent calls. Still:
 | `string.count`, `string.utf8.count` | `CharacterCount()` (when the text may hold non-ASCII), `Utf8Count()`. |
 | `split(separator:)` | Omits empty pieces by default in Swift: `Split(c, StringSplitOptions.RemoveEmptyEntries)`. With `omittingEmptySubsequences: false`: plain `Split(c)`. |
 | `components(separatedBy:)` | Plain `Split` (keeps empty pieces). |
-| `trimmingCharacters(in: .whitespacesAndNewlines)` | `Trim()`. |
+| `trimmingCharacters(in: .whitespacesAndNewlines)` | `text.TrimmingWhitespaceAndNewlines()` (kernel). Not `Trim()`, which also strips U+001C to U+001F. `.whitespaces` alone (no newlines) is `ModelText.TrimmingWhitespaces`. |
 | `String(format: "%02x", b)` | `b.ToString("x2", CultureInfo.InvariantCulture)`. |
 | NSRegularExpression / `.regularExpression` | `Regex` with `RegexOptions.CultureInvariant`. `\d`, `\w` and `\s` match Unicode in both; Write Swift's `$` as `\z`: the Swift tests require a value with a trailing newline to be rejected (`validAccountName("a\n")` is false), and .NET's `$` would accept it. Use `[GeneratedRegex]`. |
 | `localizedStandardCompare` | `NaturalOrder.Compare` (`Model/NaturalOrder.cs`). |

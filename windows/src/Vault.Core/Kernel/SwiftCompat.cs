@@ -184,8 +184,19 @@ public static class SwiftString
     /// <summary>Lower-case hex of bytes, e.g. for digests.</summary>
     public static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(bytes);
 
-    /// <summary><c>trimmingCharacters(in: .whitespacesAndNewlines)</c>.</summary>
-    public static string TrimmingWhitespaceAndNewlines(this string text) => text.Trim();
+    /// <summary>
+    /// <c>trimmingCharacters(in: .whitespacesAndNewlines)</c>: Unicode separators (Zs, Zl, Zp), U+0009 to U+000D
+    /// and U+0085. Unlike <see cref="string.Trim()"/>, it keeps the control characters U+001C to U+001F.
+    /// </summary>
+    public static string TrimmingWhitespaceAndNewlines(this string text)
+    {
+        static bool Blank(char c) => c is (>= '\u0009' and <= '\u000D') or '\u0085' ||
+            CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+        int start = 0, end = text.Length;
+        while (start < end && Blank(text[start])) start++;
+        while (end > start && Blank(text[end - 1])) end--;
+        return start == 0 && end == text.Length ? text : text[start..end];
+    }
 
     /// <summary>Swift's <c>String.count</c>: user-perceived characters, not UTF-16 units.</summary>
     public static int CharacterCount(this string text) => new StringInfo(text).LengthInTextElements;

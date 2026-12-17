@@ -154,3 +154,16 @@ public sealed class VaultJsonSwiftLeniencyTests
         Assert.Throws<System.Text.Json.JsonException>(() => VaultJson.Decode<ValueDictionary<string, string>>("{\"a\":null}"));
     }
 }
+
+public sealed class SwiftTrimTests
+{
+    [Fact]
+    public void TrimsWhatFoundationTrimsAndNothingElse()
+    {
+        Assert.Equal("a b", " \t\r\n\u000B\u000C\u0085\u00A0\u2028\u2029\u3000a b\u2003\n".TrimmingWhitespaceAndNewlines());
+        Assert.Equal("\u001Ca\u001F", " \u001Ca\u001F ".TrimmingWhitespaceAndNewlines());
+        Assert.Equal("\uFEFFa", "\uFEFFa".TrimmingWhitespaceAndNewlines());
+        Assert.Equal("", " \n ".TrimmingWhitespaceAndNewlines());
+        Assert.Equal("", "".TrimmingWhitespaceAndNewlines());
+    }
+}
