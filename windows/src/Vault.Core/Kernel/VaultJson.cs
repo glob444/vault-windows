@@ -315,6 +315,7 @@ public static class VaultJson
         options.Converters.Add(new ValueBytesConverter());
         options.Converters.Add(new SwiftEnumConverterFactory());
         options.Converters.Add(new ValueListConverterFactory());
+        options.Converters.Add(new ValueSetConverterFactory());
         options.Converters.Add(new ValueDictionaryConverterFactory());
         options.MakeReadOnly();
         return options;
@@ -462,6 +463,35 @@ public static class VaultJson
         }
 
         public override void Write(Utf8JsonWriter writer, ValueList<T> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (var item in value) JsonSerializer.Serialize(writer, item, options);
+            writer.WriteEndArray();
+        }
+    }
+
+    private sealed class ValueSetConverterFactory : JsonConverterFactory
+    {
+        public override bool CanConvert(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ValueSet<>);
+        public override JsonConverter CreateConverter(Type type, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(ValueSetConverter<>).MakeGenericType(type.GetGenericArguments()))!;
+    }
+
+    /// A Swift Set encodes as an array in no particular order, and decoding drops repeats.
+    private sealed class ValueSetConverter<T> : JsonConverter<ValueSet<T>> where T : notnull
+    {
+        public override ValueSet<T> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("Expected to decode Array.");
+            var items = new List<T>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                items.Add(JsonSerializer.Deserialize<T>(ref reader, options) ?? throw new JsonException("Expected a value but found null instead."));
+            }
+            return items.ToValueSet();
+        }
+
+        public override void Write(Utf8JsonWriter writer, ValueSet<T> value, JsonSerializerOptions options)
         {
             writer.WriteStartArray();
             foreach (var item in value) JsonSerializer.Serialize(writer, item, options);

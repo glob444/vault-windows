@@ -80,7 +80,7 @@ The root `.gitignore` ignores some names everywhere. Never name a folder `Browse
 | Swift | C# |
 | --- | --- |
 | `struct` that is data (`Codable`, `Equatable`) | `public sealed record` with `init` properties. Immutable. |
-| Array, dictionary, `Data` stored in such a struct | `ValueList<T>`, `ValueDictionary<string, T>`, `ValueBytes` (structural equality, immutable). |
+| Array, dictionary, set, `Data` stored in such a struct | `ValueList<T>`, `ValueDictionary<string, T>`, `ValueSet<T>`, `ValueBytes` (structural equality, immutable). |
 | `mutating func` on such a struct | Method that returns the updated copy. The original is unchanged. |
 | `struct` that is a service (`VaultStore`, `Exporter`) | `public sealed class`. |
 | `enum` with cases only | `enum`. Member name is the Swift case with its first letter upper-cased: `guardCode` becomes `GuardCode`. |
@@ -119,6 +119,14 @@ Vaults, exports and archives must open on both systems. All JSON goes through `V
 - A non-nullable property is required when decoding, even if it has an initializer: this is what
   Swift's synthesized `init(from:)` does. Only when a hand-written Swift `init(from:)` uses
   `decodeIfPresent(...) ?? default`, mark the property `[SwiftDefault]` and give it that default.
+- A hand-written Swift `init(from:)` or `encode(to:)` that does more than default a missing key
+  (it validates, falls back with `try?`, reads an old key name, skips a field) becomes a
+  `JsonConverter<T>` attached to the type with `[JsonConverter(typeof(...))]`, reproducing the
+  Swift logic step by step. Inside a converter read with `JsonElement.ParseValue(ref reader)` and
+  decode nested values with `JsonSerializer.Deserialize<T>(element, options)`, passing on the
+  `options` you were given. This is the only place that calls `JsonSerializer` directly. Note that
+  `try? container.decode(...)` swallows a wrong type as well as a missing key, while
+  `try container.decodeIfPresent(...)` still throws on a wrong type.
 - Look at how each Swift `JSONEncoder`/`JSONDecoder` is configured and pass the same options:
   `VaultJson.Encode(value, JsonDateStrategy.Iso8601, sortedKeys: true)`. Swift's default date
   strategy is a number (`DeferredToDate`), and that is the default here too.
@@ -147,7 +155,10 @@ document = document with { Accounts = document.Accounts.SetItem(i, document.Acco
 `ValueList<T>` has `Add`, `AddRange`, `Insert`, `SetItem`, `RemoveAt`, `RemoveAll`, `Replace`, `Map`,
 `Filter`, `FirstIndex`, `First`, `Last`; build one with `[a, b]` or `.ToValueList()`.
 `ValueDictionary<K, V>` has `Get` (Swift's optional subscript), `SetItem`, `Remove`, `Filter`,
-`MapValues`; build one with `.ToValueDictionary()`.
+`MapValues`; build one with `.ToValueDictionary()`. `ValueSet<T>` has `Contains`, `Insert`,
+`Remove`, `Union`, `Subtracting`, `Intersection`, `Filter`; build one with `[a, b]` or
+`.ToValueSet()`. A set that is only a local variable or a private field of a class is a plain
+`HashSet<T>`.
 
 An ignored return value is a build error in `src/` (rule IDE0058), because `list.Add(x);` without
 using the result does nothing. Write `_ = call();` when you really do not need a result.
@@ -243,7 +254,7 @@ These decisions are made. Follow them; do not pick another mechanism.
 | `posix_spawn` of Chrome, `SIGINT` to close | `CreateProcess` detached from Vault with a filtered environment; closing asks the browser to end its session before anything is terminated. |
 | `ps` and `sysctl(KERN_PROCARGS2)` | Toolhelp snapshot for parents, `NtQueryInformationProcess` for command lines, `CommandLineToArgvW` to split. Current user's processes only. |
 | `fsync` + `F_FULLFSYNC`, `link`, `rename` | `FileStream.Flush(flushToDisk: true)`, `CreateHardLink`, `MoveFileEx(MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH)`. |
-| `UserDefaults` | A JSON file `preferences.json` in the app's data folder. |
+| `UserDefaults` | The kernel class `UserDefaults` (`Data`, `String`, `Double`, `Bool`, `Set`, `RemoveObject`). `UserDefaults.Standard` lives in memory until the app attaches `preferences.json` in its data folder, so tests never touch real settings; `new UserDefaults()` replaces `UserDefaults(suiteName:)`. |
 | `SMAppService` login item | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. |
 | Menu bar extra | System tray icon with the same popover content. |
 | `WKWebView` (confirmation details) | WebView2 with scripts off, navigation blocked and requests filtered. |
