@@ -54,3 +54,11 @@ mafiles/
 *.keychain*
 credentials.json
 secrets.json
+
+# Windows port build output
+windows/**/bin/
+windows/**/obj/
+windows/dist/
+windows/**/TestResults/
+*.csproj.user
+.vs/
