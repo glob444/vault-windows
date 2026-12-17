@@ -10,6 +10,18 @@ const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const chrome = process.env.VAULT_TEST_CHROME;
+// macOS runs python3. Windows has no real python3 command (only a Store stub), so its test
+// runner names the interpreter in VAULT_PYTHON.
+const python = process.env.VAULT_PYTHON || 'python3';
+// macOS brings a newly launched Chrome to the front. Windows keeps a browser that a background
+// process starts behind the foreground window, and Chrome then reports its pages hidden, which
+// pauses capture. Chrome's testing switch treats such an occluded window as visible.
+const visibleWindow = process.platform === 'win32' ? ['--disable-backgrounding-occluded-windows'] : [];
+// Windows has no process groups to signal; end a still-running browser and its child processes instead.
+const endBrowser = child => process.platform === 'win32'
+  ? child.exitCode === null && child.signalCode === null &&
+    spawnSync(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  : process.kill(-child.pid, 'SIGTERM');
 if (!chrome) throw Error('Set VAULT_TEST_CHROME to a Chrome for Testing executable.');
 const extensionSource = path.join(root, 'Resources/LoginAssist');
 const manifest = JSON.parse(fs.readFileSync(path.join(extensionSource, 'manifest.json')));
@@ -95,7 +107,12 @@ async function connect(url) {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
     const launcher = fs.readFileSync(path.join(root, 'Sources/VaultCore/AccountBrowser.swift'), 'utf8');
-    const overhead = [...launcher.split('public static let lowOverheadArguments = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(match => match[1]);
+    // The list builds one switch as "--disable-features=" + disabledFeatures.joined(separator: ","), whose
+    // "," literal would otherwise become a stray argument that Chrome opens as the first, active tab.
+    const swiftConstant = name => launcher.match(new RegExp(`static let ${name} = "([^"]+)"`))[1];
+    const features = [...launcher.split('public static let disabledFeatures = [')[1].split(']')[0].matchAll(/"([^"]+)"|([A-Za-z_]\w*)/g)].map(match => match[1] ?? swiftConstant(match[2]));
+    const overhead = [...launcher.split('public static let lowOverheadArguments = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(match => match[1])
+      .filter(argument => argument.startsWith('--')).map(argument => argument === '--disable-features=' ? argument + features.join(',') : argument);
     const evaluate = async expression => (await client.send('Runtime.evaluate', { expression, returnByValue: true })).result?.value;
     async function start() {
       const payload = { protocolVersion: 2, extensionId: extensionID, accountID: '00000000-0000-0000-0000-000000000001', accountName: 'vault_test', steamid64: '76561198000000001', targetUrl: target, endpoint: `http://127.0.0.1:${port}/api/browser/capture`, token: 'C'.repeat(43), expiresAt: Date.now() + 3600000,
@@ -103,7 +120,7 @@ async function connect(url) {
       const url = `http://127.0.0.1:${port}/browser/capture#${encodeURIComponent(JSON.stringify(payload))}`;
       const debugFile = path.join(profile, 'DevToolsActivePort');
       fs.rmSync(debugFile, { force: true });
-      child = spawn(chrome, [...overhead, '--profile-directory=Default', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, url], { detached: true, stdio: 'ignore' });
+      child = spawn(chrome, [...overhead, '--profile-directory=Default', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...visibleWindow, url], { detached: true, stdio: 'ignore' });
       await until(() => fs.existsSync(debugFile));
       const debugPort = fs.readFileSync(debugFile, 'utf8').split('\n')[0];
       const targetsURL = `http://127.0.0.1:${debugPort}/json/list`;
@@ -129,7 +146,7 @@ async function connect(url) {
     fs.writeFileSync(path.join(extension, 'background.js'), legacy);
     assert.match(await start(), /extension is not ready/);
     await stop();
-    const packaged = spawnSync('python3', [path.join(root, 'scripts/package-login-assist.py'), extensionSource, extension], { encoding: 'utf8' });
+    const packaged = spawnSync(python, [path.join(root, 'scripts/package-login-assist.py'), extensionSource, extension], { encoding: 'utf8' });
     assert.equal(packaged.status, 0, packaged.stderr);
     const packagedManifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json')));
     assert.notEqual(packagedManifest.background.service_worker, 'background.js');
@@ -320,7 +337,7 @@ async function connect(url) {
     throw error;
   } finally {
     if (client) { await client.send('Browser.close').catch(() => {}); client.ws.close(); }
-    if (child) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
+    if (child) { try { endBrowser(child); } catch {} }
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     await sleep(400);
     fs.rmSync(directory, { recursive: true, force: true });

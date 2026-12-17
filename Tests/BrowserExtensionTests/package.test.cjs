@@ -5,6 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
+// macOS runs python3. Windows has no real python3 command (only a Store stub), so its test
+// runner names the interpreter in VAULT_PYTHON.
+const python = process.env.VAULT_PYTHON || 'python3';
 test('packaged extension versions follow content changes and preserve the extension identity', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-package-test-'));
   try {
@@ -12,7 +15,7 @@ test('packaged extension versions follow content changes and preserve the extens
     fs.cpSync(path.join(root, 'Resources/LoginAssist'), source, { recursive: true });
     const original = JSON.parse(fs.readFileSync(path.join(source, 'manifest.json')));
     const pack = () => {
-      const result = spawnSync('python3', [path.join(root, 'scripts/package-login-assist.py'), source, output], { encoding: 'utf8' });
+      const result = spawnSync(python, [path.join(root, 'scripts/package-login-assist.py'), source, output], { encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const manifest = JSON.parse(fs.readFileSync(path.join(output, 'manifest.json')));
       assert.equal(manifest.key, original.key);
@@ -43,7 +46,7 @@ test('the brand extension packages with its own file list and no access to Vault
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-package-test-'));
   try {
     const source = path.join(root, 'Resources/BrowserBrand');
-    const result = spawnSync('python3', [path.join(root, 'scripts/package-login-assist.py'), source, directory, 'brand.js'], { encoding: 'utf8' });
+    const result = spawnSync(python, [path.join(root, 'scripts/package-login-assist.py'), source, directory, 'brand.js'], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
     assert.deepEqual(fs.readdirSync(directory).sort(), [manifest.background.service_worker, 'brand.js', 'manifest.json'].sort());

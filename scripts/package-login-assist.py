@@ -13,7 +13,9 @@ source, destination = map(pathlib.Path, sys.argv[1:3])
 destination.mkdir(parents=True, exist_ok=True)
 worker = (source / "background.js").read_bytes()
 worker_name = f"background-{hashlib.sha256(worker).hexdigest()[:20]}.js"
-manifest = json.loads((source / "manifest.json").read_text())
+# Explicit UTF-8 and LF: Windows would otherwise read the locale code page and write CRLF,
+# and the packaged bytes must be the same on every system.
+manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
 manifest["background"]["service_worker"] = worker_name
 assets = tuple(sys.argv[3:]) or ("identity.js", "capture.js", "backpack.js", "signup.js", "launch.js", "fill.js", "popup.html", "popup.js", "popup.css")
 # Unpacked extensions also need a different manifest version to activate a
@@ -28,5 +30,5 @@ manifest["version"] = ".".join(str(int.from_bytes(digest[i:i + 2], "big")) for i
 for name in assets:
     shutil.copyfile(source / name, destination / name)
 # Publish the manifest after its referenced files are in place.
-(destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+(destination / "manifest.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
 (destination / "launcher.js").unlink(missing_ok=True)

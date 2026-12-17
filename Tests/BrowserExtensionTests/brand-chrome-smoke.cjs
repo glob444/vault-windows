@@ -6,6 +6,9 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { spawn, spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..'), chrome = process.env.VAULT_TEST_CHROME;
 if (!chrome) throw Error('Set VAULT_TEST_CHROME to Chrome for Testing.');
+// macOS runs python3. Windows has no real python3 command (only a Store stub), so its test
+// runner names the interpreter in VAULT_PYTHON.
+const python = process.env.VAULT_PYTHON || 'python3';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const CHECK = `(async () => {
   const ctx = new URL(document.currentScript.src).searchParams.get('ctx'), id = ctx + '.' + TAB;
@@ -43,14 +46,25 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
   const login = path.join(directory, 'login'), brand = path.join(directory, 'brand'), template = path.join(directory, 'profile');
   const state = { requests: [], reports: [], launch: 0 };
   let port, child;
-  const swift = fs.readFileSync(path.join(root, 'Sources/VaultApp/AccountBrowserService.swift'), 'utf8');
+  // Git may check sources out with CRLF line endings (Windows); the Swift text has LF.
+  const swift = fs.readFileSync(path.join(root, 'Sources/VaultApp/AccountBrowserService.swift'), 'utf8').replace(/\r\n/g, '\n');
   // The wait Vault's start page does before it opens Steam, taken from the app's own page.
   const wait = swift.split('private static let bootstrapHTML = #"""')[1].split('"""#')[0].match(/const branded=.*\n\s*const go=.*/)[0];
   const launcher = fs.readFileSync(path.join(root, 'Sources/VaultCore/AccountBrowser.swift'), 'utf8');
-  const overhead = [...launcher.split('public static let lowOverheadArguments = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(match => match[1]);
+  // The list builds one switch as "--disable-features=" + disabledFeatures.joined(separator: ","), whose
+  // "," literal would otherwise become a stray argument that Chrome opens as the first, active tab.
+  const swiftConstant = name => launcher.match(new RegExp(`static let ${name} = "([^"]+)"`))[1];
+  const features = [...launcher.split('public static let disabledFeatures = [')[1].split(']')[0].matchAll(/"([^"]+)"|([A-Za-z_]\w*)/g)].map(match => match[1] ?? swiftConstant(match[2]));
+  const overhead = [...launcher.split('public static let lowOverheadArguments = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(match => match[1])
+    .filter(argument => argument.startsWith('--')).map(argument => argument === '--disable-features=' ? argument + features.join(',') : argument);
   const flag = launcher.match(/brandFlag = "([^"]+)"/)[1], restore = launcher.match(/restoreFlag = "([^"]+)"/)[1];
   // The signal Vault closes a browser with. Chrome 158 saves no tabs when it gets SIGTERM instead.
   const closeSignal = launcher.match(/closeSignal = (SIG[A-Z]+)/)[1];
+  // Windows has no signals: Node's kill() ends the process at once and Chrome saves nothing. A normal
+  // quit there is a request to close the browser's windows (WM_CLOSE, what taskkill sends without /F).
+  const close = child => process.platform === 'win32'
+    ? spawnSync(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/pid', String(child.pid)], { stdio: 'ignore' })
+    : child.kill(closeSignal);
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost'), send = (type, body, extra) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...extra }); response.end(body); };
     if (url.pathname === '/report') { let body = ''; request.on('data', chunk => body += chunk); request.on('end', () => { state.reports.push(JSON.parse(body)); send('text/plain', 'ok'); }); return; }
@@ -99,7 +113,7 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
     for (let i = 0; i < 120 && !wanted.every(([ctx, tab]) => has(state, ctx, tab)); i++) await sleep(250);
     await sleep(1500);
     // Vault closes an account browser this way, so its tabs come back next time.
-    child.kill(closeSignal);
+    close(child);
     for (let i = 0; i < 80 && child.exitCode === null && child.signalCode === null; i++) await sleep(100);
     const run = { requests: state.requests.slice(), reports: state.reports.slice() };
     for (const [ctx, tab] of wanted) assert.ok(has(run, ctx, tab), `no reading from ${ctx} in ${tab}`);
@@ -130,7 +144,7 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
   }
   try {
     for (const [source, target, files] of [['Resources/LoginAssist', login, []], ['Resources/BrowserBrand', brand, ['brand.js']]]) {
-      const packaged = spawnSync('python3', [path.join(root, 'scripts/package-login-assist.py'), path.join(root, source), target, ...files], { encoding: 'utf8' });
+      const packaged = spawnSync(python, [path.join(root, 'scripts/package-login-assist.py'), path.join(root, source), target, ...files], { encoding: 'utf8' });
       assert.equal(packaged.status, 0, packaged.stderr);
     }
     await new Promise(resolve => server.listen(0, '0.0.0.0', resolve)); port = server.address().port;
