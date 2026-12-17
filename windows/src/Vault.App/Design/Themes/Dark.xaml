@@ -1,0 +1,258 @@
+<!-- Dark palette. Light.xaml, Dark.xaml and AppTheme.BuildHighContrast define the same keys (ThemeTests checks this). Values are the macOS system colors the Swift app uses. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+  <sys:String x:Key="Vault.Theme.Variant">Dark</sys:String>
+  <!-- SwiftUI .primary (labelColor) -->
+  <Color x:Key="LabelPrimaryColor">#D9FFFFFF</Color>
+  <SolidColorBrush x:Key="LabelPrimaryBrush" Color="#D9FFFFFF" />
+  <!-- SwiftUI .secondary (secondaryLabelColor) -->
+  <Color x:Key="LabelSecondaryColor">#8CFFFFFF</Color>
+  <SolidColorBrush x:Key="LabelSecondaryBrush" Color="#8CFFFFFF" />
+  <!-- SwiftUI .tertiary (tertiaryLabelColor) -->
+  <Color x:Key="LabelTertiaryColor">#40FFFFFF</Color>
+  <SolidColorBrush x:Key="LabelTertiaryBrush" Color="#40FFFFFF" />
+  <!-- disabledControlTextColor -->
+  <Color x:Key="LabelDisabledColor">#40FFFFFF</Color>
+  <SolidColorBrush x:Key="LabelDisabledBrush" Color="#40FFFFFF" />
+  <!-- Text on accent and colored tiles (.white) -->
+  <Color x:Key="LabelOnAccentColor">#FFFFFFFF</Color>
+  <SolidColorBrush x:Key="LabelOnAccentBrush" Color="#FFFFFFFF" />
+  <!-- Color.black.opacity(0.8) on the trade-hold capsule -->
+  <Color x:Key="LabelOnYellowColor">#CC000000</Color>
+  <SolidColorBrush x:Key="LabelOnYellowBrush" Color="#CC000000" />
+  <!-- NSColor.windowBackgroundColor -->
+  <Color x:Key="WindowBackgroundColor">#FF323232</Color>
+  <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#FF323232" />
+  <!-- NSColor.controlBackgroundColor (details pane, inputs) -->
+  <Color x:Key="ControlBackgroundColor">#FF1E1E1E</Color>
+  <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#FF1E1E1E" />
+  <!-- windowBackground + black 4% (light) / 18% (dark) overlay -->
+  <Color x:Key="SidebarBackgroundColor">#FF292929</Color>
+  <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#FF292929" />
+  <!-- Popovers, sheets' raised surfaces -->
+  <Color x:Key="PopoverBackgroundColor">#FF2C2C2C</Color>
+  <SolidColorBrush x:Key="PopoverBackgroundBrush" Color="#FF2C2C2C" />
+  <!-- Menus (opaque stand-in for the Mac menu material) -->
+  <Color x:Key="MenuBackgroundColor">#FF2A2A2A</Color>
+  <SolidColorBrush x:Key="MenuBackgroundBrush" Color="#FF2A2A2A" />
+  <!-- Help tooltips -->
+  <Color x:Key="TooltipBackgroundColor">#FF3B3B3B</Color>
+  <SolidColorBrush x:Key="TooltipBackgroundBrush" Color="#FF3B3B3B" />
+  <!-- Palette.selection = primary 10% -->
+  <Color x:Key="SelectionColor">#1AFFFFFF</Color>
+  <SolidColorBrush x:Key="SelectionBrush" Color="#1AFFFFFF" />
+  <!-- Palette.hover = primary 5% -->
+  <Color x:Key="HoverColor">#0DFFFFFF</Color>
+  <SolidColorBrush x:Key="HoverBrush" Color="#0DFFFFFF" />
+  <!-- Palette.card = primary 6% -->
+  <Color x:Key="CardColor">#0FFFFFFF</Color>
+  <SolidColorBrush x:Key="CardBrush" Color="#0FFFFFFF" />
+  <!-- Palette.hairline = primary 8% -->
+  <Color x:Key="HairlineColor">#14FFFFFF</Color>
+  <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
+  <!-- Divider() (separatorColor) -->
+  <Color x:Key="SeparatorColor">#1AFFFFFF</Color>
+  <SolidColorBrush x:Key="SeparatorBrush" Color="#1AFFFFFF" />
+  <!-- primary 6% card outlines -->
+  <Color x:Key="CardStrokeColor">#0FFFFFFF</Color>
+  <SolidColorBrush x:Key="CardStrokeBrush" Color="#0FFFFFFF" />
+  <!-- primary 13% (hovered card outline) -->
+  <Color x:Key="CardStrokeStrongColor">#21FFFFFF</Color>
+  <SolidColorBrush x:Key="CardStrokeStrongBrush" Color="#21FFFFFF" />
+  <!-- primary 8% card outline -->
+  <Color x:Key="CardStrokeMediumColor">#14FFFFFF</Color>
+  <SolidColorBrush x:Key="CardStrokeMediumBrush" Color="#14FFFFFF" />
+  <!-- primary 9% (inset text field outline) -->
+  <Color x:Key="InputStrokeColor">#17FFFFFF</Color>
+  <SolidColorBrush x:Key="InputStrokeBrush" Color="#17FFFFFF" />
+  <!-- .roundedBorder text field outline -->
+  <Color x:Key="FieldStrokeColor">#26FFFFFF</Color>
+  <SolidColorBrush x:Key="FieldStrokeBrush" Color="#26FFFFFF" />
+  <!-- QuietButtonStyle fill = primary 8% -->
+  <Color x:Key="QuietFillColor">#14FFFFFF</Color>
+  <SolidColorBrush x:Key="QuietFillBrush" Color="#14FFFFFF" />
+  <!-- primary 12% -->
+  <Color x:Key="QuietFillHoverColor">#1FFFFFFF</Color>
+  <SolidColorBrush x:Key="QuietFillHoverBrush" Color="#1FFFFFFF" />
+  <!-- primary 16% (ConfirmationsPill hovered, no count) -->
+  <Color x:Key="QuietFillStrongColor">#29FFFFFF</Color>
+  <SolidColorBrush x:Key="QuietFillStrongBrush" Color="#29FFFFFF" />
+  <!-- primary 3.5% (export field grid) -->
+  <Color x:Key="SubtleFillColor">#0DFFFFFF</Color>
+  <SolidColorBrush x:Key="SubtleFillBrush" Color="#0DFFFFFF" />
+  <!-- Color.accentColor (macOS blue) -->
+  <Color x:Key="AccentColor">#FF0A84FF</Color>
+  <SolidColorBrush x:Key="AccentBrush" Color="#FF0A84FF" />
+  <!-- accent while hovered -->
+  <Color x:Key="AccentHoverColor">#FF2B95FF</Color>
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF2B95FF" />
+  <!-- accent while pressed -->
+  <Color x:Key="AccentPressedColor">#FF0870D9</Color>
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF0870D9" />
+  <!-- accent 12% -->
+  <Color x:Key="AccentSoftColor">#1F0A84FF</Color>
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#1F0A84FF" />
+  <!-- accent 9% -->
+  <Color x:Key="AccentFaintColor">#170A84FF</Color>
+  <SolidColorBrush x:Key="AccentFaintBrush" Color="#170A84FF" />
+  <!-- accent 20% (drop-into highlight) -->
+  <Color x:Key="AccentSoftStrongColor">#330A84FF</Color>
+  <SolidColorBrush x:Key="AccentSoftStrongBrush" Color="#330A84FF" />
+  <!-- accent 17% (proxy hero outline) -->
+  <Color x:Key="AccentStrokeColor">#2B0A84FF</Color>
+  <SolidColorBrush x:Key="AccentStrokeBrush" Color="#2B0A84FF" />
+  <!-- keyboard focus ring (accent ~55%) -->
+  <Color x:Key="FocusRingColor">#A60A84FF</Color>
+  <SolidColorBrush x:Key="FocusRingBrush" Color="#A60A84FF" />
+  <!-- NSColor.linkColor (.buttonStyle(.link)) -->
+  <Color x:Key="LinkColor">#FF419CFF</Color>
+  <SolidColorBrush x:Key="LinkBrush" Color="#FF419CFF" />
+  <!-- link while pressed -->
+  <Color x:Key="LinkPressedColor">#FF8ABEFF</Color>
+  <SolidColorBrush x:Key="LinkPressedBrush" Color="#FF8ABEFF" />
+  <!-- text selection highlight (drawn at 35%) -->
+  <Color x:Key="TextSelectionColor">#FF0A84FF</Color>
+  <SolidColorBrush x:Key="TextSelectionBrush" Color="#FF0A84FF" />
+  <!-- Palette.amber rgb(1.0, 0.62, 0.04) -->
+  <Color x:Key="AmberColor">#FFFF9E0A</Color>
+  <SolidColorBrush x:Key="AmberBrush" Color="#FFFF9E0A" />
+  <!-- amber 18% (AmberBadge) -->
+  <Color x:Key="AmberFillColor">#2EFF9E0A</Color>
+  <SolidColorBrush x:Key="AmberFillBrush" Color="#2EFF9E0A" />
+  <!-- amber 16% (ConfirmationsPill) -->
+  <Color x:Key="AmberFillSoftColor">#29FF9E0A</Color>
+  <SolidColorBrush x:Key="AmberFillSoftBrush" Color="#29FF9E0A" />
+  <!-- amber 30% (ConfirmationsPill hovered) -->
+  <Color x:Key="AmberFillStrongColor">#4DFF9E0A</Color>
+  <SolidColorBrush x:Key="AmberFillStrongBrush" Color="#4DFF9E0A" />
+  <!-- Color.red (systemRed) -->
+  <Color x:Key="RedColor">#FFFF453A</Color>
+  <SolidColorBrush x:Key="RedBrush" Color="#FFFF453A" />
+  <!-- Color.orange -->
+  <Color x:Key="OrangeColor">#FFFF9F0A</Color>
+  <SolidColorBrush x:Key="OrangeBrush" Color="#FFFF9F0A" />
+  <!-- Color.yellow -->
+  <Color x:Key="YellowColor">#FFFFD60A</Color>
+  <SolidColorBrush x:Key="YellowBrush" Color="#FFFFD60A" />
+  <!-- Color.green -->
+  <Color x:Key="GreenColor">#FF32D74B</Color>
+  <SolidColorBrush x:Key="GreenBrush" Color="#FF32D74B" />
+  <!-- Color.teal -->
+  <Color x:Key="TealColor">#FF40C8E0</Color>
+  <SolidColorBrush x:Key="TealBrush" Color="#FF40C8E0" />
+  <!-- Color.blue -->
+  <Color x:Key="BlueColor">#FF0A84FF</Color>
+  <SolidColorBrush x:Key="BlueBrush" Color="#FF0A84FF" />
+  <!-- NSColor.systemGray -->
+  <Color x:Key="GrayColor">#FF98989D</Color>
+  <SolidColorBrush x:Key="GrayBrush" Color="#FF98989D" />
+  <!-- red 8% -->
+  <Color x:Key="RedSoftColor">#14FF453A</Color>
+  <SolidColorBrush x:Key="RedSoftBrush" Color="#14FF453A" />
+  <!-- red 16% -->
+  <Color x:Key="RedStrokeColor">#29FF453A</Color>
+  <SolidColorBrush x:Key="RedStrokeBrush" Color="#29FF453A" />
+  <!-- orange 10% -->
+  <Color x:Key="OrangeSoftColor">#1AFF9F0A</Color>
+  <SolidColorBrush x:Key="OrangeSoftBrush" Color="#1AFF9F0A" />
+  <!-- green 16% (copied row) -->
+  <Color x:Key="GreenSoftColor">#2932D74B</Color>
+  <SolidColorBrush x:Key="GreenSoftBrush" Color="#2932D74B" />
+  <!-- yellow 16% -->
+  <Color x:Key="YellowSoftColor">#29FFD60A</Color>
+  <SolidColorBrush x:Key="YellowSoftBrush" Color="#29FFD60A" />
+  <!-- teal 16% -->
+  <Color x:Key="TealSoftColor">#2940C8E0</Color>
+  <SolidColorBrush x:Key="TealSoftBrush" Color="#2940C8E0" />
+  <!-- teal 10% -->
+  <Color x:Key="TealFaintColor">#1A40C8E0</Color>
+  <SolidColorBrush x:Key="TealFaintBrush" Color="#1A40C8E0" />
+  <!-- blue 10% -->
+  <Color x:Key="BlueSoftColor">#1A0A84FF</Color>
+  <SolidColorBrush x:Key="BlueSoftBrush" Color="#1A0A84FF" />
+  <!-- blue 8% -->
+  <Color x:Key="BlueTintColor">#140A84FF</Color>
+  <SolidColorBrush x:Key="BlueTintBrush" Color="#140A84FF" />
+  <!-- blue 4.5% -->
+  <Color x:Key="BlueFaintColor">#0B0A84FF</Color>
+  <SolidColorBrush x:Key="BlueFaintBrush" Color="#0B0A84FF" />
+  <!-- blue 12% -->
+  <Color x:Key="BlueStrokeColor">#1F0A84FF</Color>
+  <SolidColorBrush x:Key="BlueStrokeBrush" Color="#1F0A84FF" />
+  <!-- systemGray 20% -->
+  <Color x:Key="GraySoftColor">#3398989D</Color>
+  <SolidColorBrush x:Key="GraySoftBrush" Color="#3398989D" />
+  <!-- systemGray 70% (ungrouped avatar) -->
+  <Color x:Key="GrayTileColor">#B398989D</Color>
+  <SolidColorBrush x:Key="GrayTileBrush" Color="#B398989D" />
+  <!-- systemGray 40% (archived avatar) -->
+  <Color x:Key="GrayTileArchivedColor">#6698989D</Color>
+  <SolidColorBrush x:Key="GrayTileArchivedBrush" Color="#6698989D" />
+  <!-- primary 7% behind group logos -->
+  <Color x:Key="LogoTileFillColor">#12FFFFFF</Color>
+  <SolidColorBrush x:Key="LogoTileFillBrush" Color="#12FFFFFF" />
+  <!-- ConfirmationButtonStyle secondary text rgb(0.95, 0.48, 0.47) -->
+  <Color x:Key="DestructiveTextColor">#FFF27A78</Color>
+  <SolidColorBrush x:Key="DestructiveTextBrush" Color="#FFF27A78" />
+  <!-- white 12% around prominent confirmation buttons -->
+  <Color x:Key="ProminentStrokeColor">#1FFFFFFF</Color>
+  <SolidColorBrush x:Key="ProminentStrokeBrush" Color="#1FFFFFFF" />
+  <!-- bordered push button -->
+  <Color x:Key="ButtonFillColor">#40FFFFFF</Color>
+  <SolidColorBrush x:Key="ButtonFillBrush" Color="#40FFFFFF" />
+  <!-- bordered push button, hovered -->
+  <Color x:Key="ButtonFillHoverColor">#4DFFFFFF</Color>
+  <SolidColorBrush x:Key="ButtonFillHoverBrush" Color="#4DFFFFFF" />
+  <!-- bordered push button, pressed -->
+  <Color x:Key="ButtonFillPressedColor">#5EFFFFFF</Color>
+  <SolidColorBrush x:Key="ButtonFillPressedBrush" Color="#5EFFFFFF" />
+  <!-- bordered push button outline -->
+  <Color x:Key="ButtonStrokeColor">#12FFFFFF</Color>
+  <SolidColorBrush x:Key="ButtonStrokeBrush" Color="#12FFFFFF" />
+  <!-- switch track when off -->
+  <Color x:Key="SwitchTrackOffColor">#2EFFFFFF</Color>
+  <SolidColorBrush x:Key="SwitchTrackOffBrush" Color="#2EFFFFFF" />
+  <!-- switch knob -->
+  <Color x:Key="SwitchKnobColor">#FFE8E8E8</Color>
+  <SolidColorBrush x:Key="SwitchKnobBrush" Color="#FFE8E8E8" />
+  <!-- checkbox / radio when off -->
+  <Color x:Key="CheckFillColor">#1FFFFFFF</Color>
+  <SolidColorBrush x:Key="CheckFillBrush" Color="#1FFFFFFF" />
+  <!-- checkbox / radio outline when off -->
+  <Color x:Key="CheckStrokeColor">#4DFFFFFF</Color>
+  <SolidColorBrush x:Key="CheckStrokeBrush" Color="#4DFFFFFF" />
+  <!-- segmented control track -->
+  <Color x:Key="SegmentTrackColor">#17FFFFFF</Color>
+  <SolidColorBrush x:Key="SegmentTrackBrush" Color="#17FFFFFF" />
+  <!-- segmented control selected segment -->
+  <Color x:Key="SegmentSelectedColor">#4DFFFFFF</Color>
+  <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#4DFFFFFF" />
+  <!-- scroll bar thumb -->
+  <Color x:Key="ScrollThumbColor">#61FFFFFF</Color>
+  <SolidColorBrush x:Key="ScrollThumbBrush" Color="#61FFFFFF" />
+  <!-- scroll bar thumb, hovered or dragged -->
+  <Color x:Key="ScrollThumbHoverColor">#8CFFFFFF</Color>
+  <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#8CFFFFFF" />
+  <!-- scroll bar track while hovered -->
+  <Color x:Key="ScrollTrackHoverColor">#0DFFFFFF</Color>
+  <SolidColorBrush x:Key="ScrollTrackHoverBrush" Color="#0DFFFFFF" />
+  <!-- highlighted menu item (accent, as on the Mac) -->
+  <Color x:Key="MenuHighlightColor">#FF0A84FF</Color>
+  <SolidColorBrush x:Key="MenuHighlightBrush" Color="#FF0A84FF" />
+  <!-- menu, popover and tooltip outline -->
+  <Color x:Key="MenuStrokeColor">#29FFFFFF</Color>
+  <SolidColorBrush x:Key="MenuStrokeBrush" Color="#29FFFFFF" />
+  <!-- dims a window while it shows a sheet -->
+  <Color x:Key="SheetDimColor">#61000000</Color>
+  <SolidColorBrush x:Key="SheetDimBrush" Color="#61000000" />
+  <!-- outline of selected rows (high contrast only) -->
+  <Color x:Key="SelectionStrokeColor">#00000000</Color>
+  <SolidColorBrush x:Key="SelectionStrokeBrush" Color="#00000000" />
+  <!-- outline of hovered rows (high contrast only) -->
+  <Color x:Key="HoverStrokeColor">#00000000</Color>
+  <SolidColorBrush x:Key="HoverStrokeBrush" Color="#00000000" />
+  <DropShadowEffect x:Key="PopupShadow" Color="#000000" Opacity="0.5" BlurRadius="16" ShadowDepth="4" Direction="270" RenderingBias="Quality" />
+  <DropShadowEffect x:Key="ButtonShadow" Color="#000000" Opacity="0.45" BlurRadius="1.5" ShadowDepth="0.5" Direction="270" RenderingBias="Quality" />
+  <DropShadowEffect x:Key="KnobShadow" Color="#000000" Opacity="0.45" BlurRadius="2" ShadowDepth="0.5" Direction="270" RenderingBias="Quality" />
+</ResourceDictionary>

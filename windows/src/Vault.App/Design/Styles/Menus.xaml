@@ -1,0 +1,448 @@
+<!--
+  Menus, pickers and tooltips. SwiftUI to WPF:
+    .contextMenu { ... }                  ContextMenu (implicit) of MenuItem / Separator
+    Menu { ... } label: { ... }           ui:MenuButton with Menu="{ContextMenu}"; .menuIndicator(.hidden) is ShowsIndicator="False";
+                                          toolbar menus use Style="{StaticResource ToolbarMenuButton}"
+    Button(title, systemImage:) in menus  MenuItem Header="..." ui:Ui.Icon="sf.symbol"
+    Picker(...).pickerStyle(.inline)      checkable MenuItems (IsCheckable, IsChecked)
+    Picker(...) (default) / .menu         ComboBox (implicit): the Mac popup button
+    .help("...")                          ui:Ui.Help="..." (ToolTip, implicit style here)
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Buttons.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <!-- The raised menu surface: shadow on a background-only sibling, then the outlined, rounded panel. -->
+  <ControlTemplate x:Key="MenuSurface" TargetType="ContentControl">
+    <Grid Margin="8,4,8,12">
+      <Border CornerRadius="7" Background="{DynamicResource MenuBackgroundBrush}" Effect="{DynamicResource PopupShadow}" />
+      <Border CornerRadius="7" Background="{DynamicResource MenuBackgroundBrush}" BorderBrush="{DynamicResource MenuStrokeBrush}" BorderThickness="1" Padding="0,5">
+        <ContentPresenter />
+      </Border>
+    </Grid>
+  </ControlTemplate>
+
+  <!-- ================= ContextMenu ================= -->
+  <Style TargetType="ContextMenu">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="HasDropShadow" Value="False" />
+    <Setter Property="MinWidth" Value="140" />
+    <Setter Property="HorizontalOffset" Value="-8" />
+    <Setter Property="VerticalOffset" Value="-4" />
+    <Setter Property="Grid.IsSharedSizeScope" Value="True" />
+    <Setter Property="UseLayoutRounding" Value="True" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <ContentControl Template="{StaticResource MenuSurface}" Focusable="False" IsTabStop="False">
+            <ScrollViewer Style="{DynamicResource MenuScrollViewer}">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" Margin="0" />
+            </ScrollViewer>
+          </ContentControl>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A menu that grows past the screen scrolls, without visible bars. -->
+  <Style x:Key="MenuScrollViewer" TargetType="ScrollViewer">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <ScrollContentPresenter CanContentScroll="False" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= MenuItem ================= -->
+  <Style TargetType="MenuItem">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="True">
+            <Border x:Name="Highlight" Margin="5,0" CornerRadius="4" Background="Transparent" />
+            <Grid Margin="5,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIcon" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemGesture" />
+                <ColumnDefinition Width="18" />
+              </Grid.ColumnDefinitions>
+              <ui:SymbolIcon x:Name="Check" Symbol="checkmark" FontSize="11" FontWeight="SemiBold" Visibility="Hidden" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Grid Grid.Column="1" VerticalAlignment="Center">
+                <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,6,0" />
+                <ui:SymbolIcon x:Name="Symbol" Symbol="{TemplateBinding ui:Ui.Icon}" FontSize="12" Margin="0,0,6,0" />
+              </Grid>
+              <ContentPresenter Grid.Column="2" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,12,0" />
+              <TextBlock x:Name="Gesture" Grid.Column="3" Text="{TemplateBinding InputGestureText}" VerticalAlignment="Center" Margin="12,0,0,0"
+                         Foreground="{DynamicResource LabelSecondaryBrush}" />
+              <ui:SymbolIcon x:Name="Arrow" Grid.Column="4" Symbol="chevron.right" FontSize="9" FontWeight="SemiBold" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-2" VerticalOffset="-10" IsOpen="{TemplateBinding IsSubmenuOpen}"
+                   AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+              <ContentControl Template="{StaticResource MenuSurface}" Focusable="False" IsTabStop="False" Grid.IsSharedSizeScope="True" MinWidth="140"
+                              TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+                <ScrollViewer Style="{StaticResource MenuScrollViewer}">
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle" />
+                </ScrollViewer>
+              </ContentControl>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Icon" Value="{x:Null}">
+              <Setter TargetName="IconPresenter" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="ui:Ui.Icon" Value="{x:Null}">
+              <Setter TargetName="Symbol" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="Role" Value="SubmenuHeader">
+              <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Role" Value="TopLevelHeader">
+              <Setter TargetName="Check" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="PART_Popup" Property="Placement" Value="Bottom" />
+            </Trigger>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+              <Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+              <Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Divider() inside a menu. -->
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Margin="10,5" Background="{DynamicResource SeparatorBrush}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= ToolTip (.help) ================= -->
+  <Style TargetType="ToolTip">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="HasDropShadow" Value="False" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="UseLayoutRounding" Value="True" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Grid Margin="4,2,4,6">
+            <Border CornerRadius="5" Background="{DynamicResource TooltipBackgroundBrush}" Effect="{DynamicResource ButtonShadow}" />
+            <Border CornerRadius="5" Background="{DynamicResource TooltipBackgroundBrush}" BorderBrush="{DynamicResource MenuStrokeBrush}" BorderThickness="1"
+                    Padding="7,4" MaxWidth="320">
+              <ContentPresenter>
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                  </Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= ComboBox: the popup button of a default Picker ================= -->
+  <Style x:Key="PopupToggle" TargetType="ToggleButton">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="ClickMode" Value="Press" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border Background="Transparent" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PopupItem" TargetType="ComboBoxItem">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Grid Background="Transparent">
+            <Border x:Name="Highlight" Margin="5,0" CornerRadius="4" Background="Transparent" />
+            <Grid Margin="5,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <ui:SymbolIcon x:Name="Check" Symbol="checkmark" FontSize="11" FontWeight="SemiBold" Visibility="Hidden" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0" />
+            </Grid>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PopupButton" TargetType="ComboBox">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ButtonFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ButtonStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="9,0,4,0" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="MinWidth" Value="60" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ItemContainerStyle" Value="{StaticResource PopupItem}" />
+    <Setter Property="ScrollViewer.CanContentScroll" Value="False" />
+    <Setter Property="ui:Ui.CornerRadius" Value="5" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
+            <DockPanel Margin="{TemplateBinding Padding}">
+              <!-- The accent square with the up/down chevrons. -->
+              <Border x:Name="Arrows" DockPanel.Dock="Right" Width="16" Height="16" CornerRadius="4" Background="{DynamicResource AccentBrush}" Margin="8,0,0,0" VerticalAlignment="Center">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <ui:SymbolIcon Symbol="chevron.up" FontSize="5.5" FontWeight="Bold" Foreground="{DynamicResource LabelOnAccentBrush}" Margin="0,0,0,-1" />
+                  <ui:SymbolIcon Symbol="chevron.down" FontSize="5.5" FontWeight="Bold" Foreground="{DynamicResource LabelOnAccentBrush}" Margin="0,-1,0,0" />
+                </StackPanel>
+              </Border>
+              <ContentPresenter x:Name="Selection" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                IsHitTestVisible="False" />
+            </DockPanel>
+            <ToggleButton Style="{StaticResource PopupToggle}" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+            <Popup x:Name="PART_Popup" Placement="Bottom" HorizontalOffset="-8" VerticalOffset="-2" AllowsTransparency="True" Focusable="False"
+                   IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}" PopupAnimation="None">
+              <ContentControl Template="{StaticResource MenuSurface}" Focusable="False" IsTabStop="False"
+                              MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                              TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+                <ScrollViewer Style="{StaticResource MenuScrollViewer}">
+                  <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                </ScrollViewer>
+              </ContentControl>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsDropDownOpen" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="Arrows" Property="Background" Value="{DynamicResource GrayBrush}" />
+              <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Shadow" Property="Opacity" Value="0.6" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Small">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="MinHeight" Value="19" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="ComboBox" BasedOn="{StaticResource PopupButton}" />
+
+  <!-- ================= MenuButton (Menu { } label: { }) ================= -->
+  <!-- .menuStyle(.borderlessButton): the label, then a small chevron unless .menuIndicator(.hidden). -->
+  <Style TargetType="ui:MenuButton" BasedOn="{StaticResource PlainButton}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:MenuButton">
+          <Grid Background="{TemplateBinding Background}">
+            <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}"
+                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <ContentControl x:Name="Row" Template="{StaticResource ButtonContentRow}" Focusable="False" IsTabStop="False"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}" VerticalAlignment="Center" />
+              <ui:SymbolIcon x:Name="Indicator" Symbol="chevron.down" FontSize="8" FontWeight="SemiBold" Margin="4,1,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+            <Border x:Name="Ring" Margin="-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="6" Visibility="Collapsed" IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ShowsIndicator" Value="False">
+              <Setter TargetName="Indicator" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+            </Trigger>
+            <Trigger Property="IsMenuOpen" Value="True">
+              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Toolbar menus (+, …): the toolbar item look, highlighted while open. -->
+  <Style x:Key="ToolbarMenuButton" TargetType="ui:MenuButton" BasedOn="{StaticResource ToolbarButton}">
+    <Setter Property="ShowsIndicator" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:MenuButton">
+          <Grid>
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" />
+            <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <ContentControl Template="{StaticResource ButtonContentRow}" Focusable="False" IsTabStop="False"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}" VerticalAlignment="Center" />
+              <ui:SymbolIcon x:Name="Indicator" Symbol="chevron.down" FontSize="8" FontWeight="SemiBold" Margin="3,1,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ShowsIndicator" Value="False">
+              <Setter TargetName="Indicator" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsMenuOpen" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SelectionBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Menu with the default (bordered) look: a push button with the popup chevrons. -->
+  <Style x:Key="PushMenuButton" TargetType="ui:MenuButton" BasedOn="{StaticResource PushButton}">
+    <Setter Property="Padding" Value="9,0,4,0" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:MenuButton">
+          <Grid>
+            <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
+            <DockPanel Margin="{TemplateBinding Padding}">
+              <ui:SymbolIcon x:Name="Indicator" DockPanel.Dock="Right" Symbol="chevron.down" FontSize="8" FontWeight="SemiBold" Margin="8,1,3,0" VerticalAlignment="Center" />
+              <ContentControl Template="{StaticResource ButtonContentRow}" Focusable="False" IsTabStop="False"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}" VerticalAlignment="Center" />
+            </DockPanel>
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ShowsIndicator" Value="False">
+              <Setter TargetName="Indicator" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsMenuOpen" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

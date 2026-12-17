@@ -1,0 +1,213 @@
+<!--
+  Text styles. Swift .font(.ui(SIZE, .WEIGHT)) on a Text is Style="{StaticResource UiSIZEWEIGHT}" on a TextBlock:
+  .ui(13) is Ui13, .ui(11.5, .medium) is Ui11_5Medium, .ui(13, .semibold) is Ui13Semibold. Every size and weight
+  combination the Swift views use has a style. Other elements (and odd sizes) use ui:UiFonts.Font="SIZE WEIGHT".
+  The styles never set Foreground: color comes from the parent or an explicit Foreground, as .foregroundStyle does.
+  Text wraps by default, as a SwiftUI Text does; .lineLimit(1) is TextWrapping="NoWrap" TextTrimming="CharacterEllipsis".
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+
+  <Style x:Key="BaseText" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="Ui9Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui10" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10" />
+  </Style>
+  <Style x:Key="Ui10Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui10Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui10Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style x:Key="Ui10_5" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10.5" />
+  </Style>
+  <Style x:Key="Ui10_5Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui11" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <Style x:Key="Ui11Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui11Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui11Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style x:Key="Ui11_5" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11.5" />
+  </Style>
+  <Style x:Key="Ui11_5Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui11_5Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui12" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style x:Key="Ui12Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui12Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui12_5" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style x:Key="Ui12_5Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui13" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style x:Key="Ui13Medium" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style x:Key="Ui13Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui14" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="14" />
+  </Style>
+  <Style x:Key="Ui14Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui15Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui16Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="Ui18Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui18Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui19Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="19" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui20Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui20Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui21Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="21" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui21Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="21" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui23Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="23" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui24Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="24" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <Style x:Key="Ui28Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="28" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <!-- Menlo and the monospaced system font: Cascadia Mono, Consolas. -->
+  <!-- Menlo 11 (receipt values, Steam ID formats) -->
+  <Style x:Key="Mono11" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <!-- Menlo 12.5 (secrets, Steam IDs in the editors) -->
+  <Style x:Key="Mono12_5" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <!-- Menlo 17 -->
+  <Style x:Key="Mono17" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="17" />
+  </Style>
+  <!-- Menlo 22 semibold (Steam Guard code in the details pane) -->
+  <Style x:Key="Mono22Semibold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <!-- Menlo 32 bold (login code) -->
+  <Style x:Key="Mono32Bold" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="32" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+  </Style>
+  <!-- .system(.body, design: .monospaced) -->
+  <Style x:Key="MonoBody" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <!-- .system(.title3, design: .monospaced) -->
+  <Style x:Key="MonoTitle3" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+    <Setter Property="FontSize" Value="15" />
+  </Style>
+  <!-- System text styles used by the Cargo pane: macOS .headline is 13 bold, .caption 10, .body 13. Inter, like the rest. -->
+  <Style x:Key="Headline" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="10" />
+  </Style>
+  <Style x:Key="Body" TargetType="TextBlock" BasedOn="{StaticResource BaseText}">
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+</ResourceDictionary>

@@ -1,0 +1,328 @@
+<!--
+  Containers, rows, dividers and badges. SwiftUI to WPF:
+    section(title) { … } (SettingsView)        HeaderedContentControl Style="{StaticResource SettingsSection}"
+    setting(title, detail:) { control }        HeaderedContentControl Style="{StaticResource SettingRow}" ui:Ui.Detail="…"
+    DetailRow(label) { … } (AccountEditor)     HeaderedContentControl Style="{StaticResource DetailRow}"
+    Form { … }.formStyle(.columns)             HeaderedContentControl Style="{StaticResource FormRow}" per field, in a Grid.IsSharedSizeScope panel
+    model.statusMessage / errorMessage         TextBlock Style="{StaticResource StatusText}" / "{StaticResource ErrorText}"
+    Hairline()                                 Rectangle Style="{StaticResource Hairline}"
+    Divider()                                  Separator (implicit) / Separator Style="{StaticResource VerticalDivider}"
+    .background(Palette.card, in: r10)          Border Style="{StaticResource Card}"
+    AmberBadge(count:)                         ContentControl Style="{StaticResource AmberBadge}" Content="{Binding …}"
+    PendingBadge(count:)                       ContentControl Style="{StaticResource PendingBadge}"
+    TradeHoldBadge                             ContentControl Style="{StaticResource YellowCapsule}" ui:Ui.Icon="hourglass"
+    Label(…).background(Capsule().fill(card))  ContentControl Style="{StaticResource CapsuleTag}" ui:Ui.Icon="archivebox"
+    Capsule usage bar (UtilitiesView)          ProgressBar (implicit, CapsuleProgress)
+    chevron.right .rotationEffect(0 / 90)       ToggleButton Style="{StaticResource DisclosureChevron}" (IsChecked = expanded)
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/Vault;component/Design/Metrics.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+
+  <!-- ================= Cards ================= -->
+  <!-- Palette.card fill, radius 10 (the account editor's cards). -->
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+
+  <!-- A card with an outline instead of a fill (primary 6 % stroke on the window color). -->
+  <Style x:Key="OutlinedCard" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+
+  <!-- ================= Settings: section(title) and setting(title, detail:) ================= -->
+  <Style x:Key="SettingsSection" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <StackPanel>
+            <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,0,0,9"
+                       FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource LabelSecondaryBrush}" />
+            <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1" CornerRadius="13">
+              <ContentPresenter />
+            </Border>
+          </StackPanel>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="SettingRow" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Padding" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <Grid Margin="{TemplateBinding Padding}" Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="16" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"
+                         FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="12" FontWeight="Medium" />
+              <TextBlock x:Name="Detail" Text="{TemplateBinding ui:Ui.Detail}" TextWrapping="Wrap" Margin="0,4,0,0"
+                         FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="10" Foreground="{DynamicResource LabelSecondaryBrush}" />
+            </StackPanel>
+            <ContentPresenter Grid.Column="2" VerticalAlignment="Center" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ui:Ui.Detail" Value="{x:Null}">
+              <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= Form { … }.formStyle(.columns): labels right-aligned in a shared column, controls beside them =================
+       Put Grid.IsSharedSizeScope="True" on the panel that holds the rows so every label column has the same width. -->
+  <Style x:Key="FormRow" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" SharedSizeGroup="FormLabel" />
+              <ColumnDefinition Width="8" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ContentPresenter ContentSource="Header" HorizontalAlignment="Right" VerticalAlignment="Center" RecognizesAccessKey="True"
+                              TextElement.FontFamily="{x:Static ui:UiFonts.Ui}" TextElement.FontSize="13" />
+            <ContentPresenter Grid.Column="2" VerticalAlignment="Center" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= DetailRow: label .ui(12) secondary, 104 wide, spacing 10, min height 18, padding 12 × 8 ================= -->
+  <Style x:Key="DetailRow" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <Grid Margin="{TemplateBinding Padding}" MinHeight="18" Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" Width="{StaticResource DetailRowLabelWidth}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="12" Foreground="{DynamicResource LabelSecondaryBrush}" />
+            <ContentPresenter Grid.Column="2" VerticalAlignment="Center" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= Inline notices ================= -->
+  <!-- model.statusMessage in the sidebar footer: .ui(10) secondary, one line, tail truncation (set ToolTip to the text, as .help). -->
+  <Style x:Key="StatusText" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+  </Style>
+
+  <!-- model.errorMessage under the lock screen: .ui(11) red, centered, wrapping. -->
+  <Style x:Key="ErrorText" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="AutomationProperties.LiveSetting" Value="Assertive" />
+  </Style>
+
+  <!-- ================= Dividers ================= -->
+  <Style x:Key="Hairline" TargetType="Rectangle">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Fill" Value="{DynamicResource HairlineBrush}" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+  </Style>
+
+  <Style x:Key="Divider" TargetType="Separator">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Background="{DynamicResource SeparatorBrush}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="Separator" BasedOn="{StaticResource Divider}" />
+
+  <Style x:Key="VerticalDivider" TargetType="Separator">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Width="1" Background="{DynamicResource SeparatorBrush}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= Badges and capsules ================= -->
+  <ControlTemplate x:Key="CapsuleTemplate" TargetType="ContentControl">
+    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" MinWidth="{TemplateBinding MinWidth}"
+            CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={x:Static ui:Converters.Capsule}}">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <ui:SymbolIcon x:Name="Icon" Symbol="{TemplateBinding ui:Ui.Icon}" Margin="0,0,3,0" VerticalAlignment="Center" />
+        <ContentPresenter VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="ui:Ui.Icon" Value="{x:Null}">
+        <Setter TargetName="Icon" Property="Margin" Value="0" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <Style x:Key="CapsuleBase" TargetType="ContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template" Value="{StaticResource CapsuleTemplate}" />
+  </Style>
+
+  <!-- AmberBadge: .ui(10, .semibold) amber on amber 18 %, padding 5, min 16 × 16. -->
+  <Style x:Key="AmberBadge" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AmberFillBrush}" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="MinWidth" Value="16" />
+    <Setter Property="MinHeight" Value="16" />
+  </Style>
+
+  <!-- PendingBadge: .ui(10, .bold) white on red, padding 5, min 16 × 16. -->
+  <Style x:Key="PendingBadge" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="MinWidth" Value="16" />
+    <Setter Property="MinHeight" Value="16" />
+  </Style>
+
+  <!-- TradeHoldBadge: .ui(10, .bold) black 80 % on yellow, padding 5, min height 16, icon spacing 3;
+       detailed (ui:Ui.ControlSize="Large"): .ui(11, .bold), padding 8, min height 20. -->
+  <Style x:Key="YellowCapsule" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelOnYellowBrush}" />
+    <Setter Property="Background" Value="{DynamicResource YellowBrush}" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="MinHeight" Value="16" />
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Large">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="MinHeight" Value="20" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- The "Archived" label: .ui(11, .medium) secondary, padding 8, height 22, Palette.card capsule. -->
+  <Style x:Key="CapsuleTag" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="Height" Value="22" />
+  </Style>
+
+  <!-- ================= The capsule usage bar: primary 6 % track, accent fill, height 5 ================= -->
+  <Style x:Key="CapsuleProgress" TargetType="ProgressBar">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Height" Value="5" />
+    <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Grid>
+            <Border x:Name="PART_Track" Background="{TemplateBinding Background}"
+                    CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={x:Static ui:Converters.Capsule}}" />
+            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}"
+                    CornerRadius="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={x:Static ui:Converters.Capsule}}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="ProgressBar" BasedOn="{StaticResource CapsuleProgress}" />
+
+  <!-- ================= Disclosure chevron: chevron.right 9 bold tertiary, 10 wide, turns 90° when expanded (animated by ui:Motion.Rotation) ================= -->
+  <Style x:Key="DisclosureChevron" TargetType="ToggleButton">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelTertiaryBrush}" />
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Cursor" Value="Arrow" />
+    <Setter Property="AutomationProperties.Name" Value="Expand" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Grid Background="Transparent">
+            <ui:SymbolIcon x:Name="Chevron" Symbol="chevron.right" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border x:Name="Ring" Margin="-3" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="4" Visibility="Collapsed" IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Chevron" Property="ui:Motion.Rotation" Value="90" />
+              <Setter Property="AutomationProperties.Name" Value="Collapse" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

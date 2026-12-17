@@ -1,0 +1,21 @@
+<!--
+  The design kit: text styles, metrics and every control style. App.xaml merges this one dictionary;
+  AppTheme.Initialize adds the palette (Themes/Light.xaml, Themes/Dark.xaml or the high-contrast one built
+  in code) and swaps it at run time. Nothing here hard-codes a color: every brush is a DynamicResource
+  into the palette.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/Vault;component/Design/Typography.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Metrics.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Buttons.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Inputs.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Toggles.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Menus.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Lists.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Containers.xaml" />
+    <ResourceDictionary Source="/Vault;component/Design/Styles/Kit.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

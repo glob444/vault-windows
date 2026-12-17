@@ -1,0 +1,306 @@
+<!--
+  Text input. SwiftUI to WPF:
+    TextField(..).textFieldStyle(.roundedBorder)   TextBox (implicit style)          ui:Ui.Placeholder="..."
+    TextField(..).textFieldStyle(.plain)           Style="{StaticResource PlainTextBox}"
+    plain field on inputBackground (radius 7)      Style="{StaticResource InsetTextBox}"
+    the list's search field                        Style="{StaticResource SearchField}" (magnifier, clear button)
+    SecureField                                    PasswordBox (implicit; PlainPasswordBox / InsetPasswordBox), ui:Ui.SecureText="{Binding ...}"
+    TextEditor                                     Style="{StaticResource MultilineTextBox}"
+    Text(..).textSelection(.enabled)               Style="{StaticResource SelectableText}" on a read-only TextBox
+  ui:Ui.HasError="True" draws the red error outline. Fields show their focus ring whenever they have focus.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+
+  <!-- The text host: a bare ScrollViewer (the kit's overlay scroll bars are for lists, not single lines). -->
+  <Style x:Key="TextHost" TargetType="ScrollViewer">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="TextInputBase" TargetType="Control">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+    <Setter Property="AllowDrop" Value="True" />
+    <Setter Property="ScrollViewer.PanningMode" Value="VerticalFirst" />
+    <Setter Property="Stylus.IsFlicksEnabled" Value="False" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ui:Ui.CornerRadius" Value="5" />
+  </Style>
+
+  <!-- ================= .roundedBorder ================= -->
+  <ControlTemplate x:Key="RoundedFieldTemplate" TargetType="Control">
+    <Grid>
+      <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
+      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                 Margin="{TemplateBinding Padding}" Padding="2,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                 TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
+      <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" Margin="{TemplateBinding Padding}"
+                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+              CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="ui:Ui.IsEmpty" Value="True">
+        <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource CardStrokeStrongBrush}" />
+      </Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+        <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Focused">
+        <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+      </Trigger>
+      <Trigger Property="ui:Ui.HasError" Value="True">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedBrush}" />
+        <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource RedStrokeBrush}" />
+      </Trigger>
+      <Trigger Property="Validation.HasError" Value="True">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedBrush}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+        <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <Style x:Key="RoundedTextBox" TargetType="TextBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="3,2" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template" Value="{StaticResource RoundedFieldTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Small">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="MinHeight" Value="19" />
+        <Setter Property="Padding" Value="2,1" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ControlSize" Value="Large">
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="5,3" />
+      </Trigger>
+      <Trigger Property="Validation.HasError" Value="True">
+        <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource RoundedTextBox}" />
+
+  <!-- ================= Inset field (plain TextField on inputBackground: controlBackground, primary 9 % outline, radius 7, padding 9) ================= -->
+  <Style x:Key="InsetTextBox" TargetType="TextBox" BasedOn="{StaticResource RoundedTextBox}">
+    <Setter Property="BorderBrush" Value="{DynamicResource InputStrokeBrush}" />
+    <Setter Property="Padding" Value="7,7" />
+    <Setter Property="ui:Ui.CornerRadius" Value="7" />
+  </Style>
+
+  <!-- ================= .plain ================= -->
+  <ControlTemplate x:Key="PlainFieldTemplate" TargetType="Control">
+    <Grid Background="{TemplateBinding Background}">
+      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                 Margin="{TemplateBinding Padding}" Padding="2,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                 TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
+      <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" Margin="{TemplateBinding Padding}"
+                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+      <Border x:Name="Error" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource RedBrush}" Visibility="Collapsed" />
+    </Grid>
+    <ControlTemplate.Triggers>
+      <Trigger Property="ui:Ui.IsEmpty" Value="True">
+        <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+      </Trigger>
+      <Trigger Property="ui:Ui.HasError" Value="True">
+        <Setter TargetName="Error" Property="Visibility" Value="Visible" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <!-- Padding -2 cancels the text box's own 2 px inset, so the text lines up with TextBlocks above and below. -->
+  <Style x:Key="PlainTextBox" TargetType="TextBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="-2,0,0,0" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template" Value="{StaticResource PlainFieldTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="Validation.HasError" Value="True">
+        <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ================= Search field (AccountList.searchField): Palette.card fill, radius 7, height 26, magnifier, clear button ================= -->
+  <Style x:Key="SearchField" TargetType="TextBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+    <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="ui:Ui.CornerRadius" Value="7" />
+    <Setter Property="ui:Ui.Placeholder" Value="Search" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Grid>
+            <Border CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" />
+            <DockPanel Margin="{TemplateBinding Padding}">
+              <ui:SymbolIcon DockPanel.Dock="Left" Symbol="magnifyingglass" FontSize="11" FontWeight="Medium" Margin="0,0,3,0"
+                             Foreground="{DynamicResource LabelTertiaryBrush}" VerticalAlignment="Center" />
+              <Button x:Name="Clear" DockPanel.Dock="Right" Style="{DynamicResource PlainButton}" Focusable="False"
+                      Foreground="{DynamicResource LabelTertiaryBrush}" Visibility="Collapsed" Margin="4,0,0,0"
+                      Command="{x:Static ui:Ui.ClearTextCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                      ToolTip="Clear search" AutomationProperties.Name="Clear search">
+                <ui:SymbolIcon Symbol="xmark.circle.fill" FontSize="11" />
+              </Button>
+              <Grid>
+                <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                           Padding="2,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
+                <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" VerticalAlignment="Center" />
+              </Grid>
+            </DockPanel>
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ui:Ui.IsEmpty" Value="True">
+              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.IsEmpty" Value="False">
+              <Setter TargetName="Clear" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= SecureField ================= -->
+  <Style x:Key="RoundedPasswordBox" TargetType="PasswordBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="3,2" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="PasswordChar" Value="•" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template" Value="{StaticResource RoundedFieldTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Small">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="MinHeight" Value="19" />
+        <Setter Property="Padding" Value="2,1" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="PasswordBox" BasedOn="{StaticResource RoundedPasswordBox}" />
+
+  <Style x:Key="InsetPasswordBox" TargetType="PasswordBox" BasedOn="{StaticResource RoundedPasswordBox}">
+    <Setter Property="BorderBrush" Value="{DynamicResource InputStrokeBrush}" />
+    <Setter Property="Padding" Value="7,7" />
+    <Setter Property="ui:Ui.CornerRadius" Value="7" />
+  </Style>
+
+  <Style x:Key="PlainPasswordBox" TargetType="PasswordBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="-2,0,0,0" />
+    <Setter Property="PasswordChar" Value="•" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template" Value="{StaticResource PlainFieldTemplate}" />
+  </Style>
+
+  <!-- ================= TextEditor ================= -->
+  <!-- Transparent like .scrollContentBackground(.hidden): put it on a card. Wraps, takes Return, scrolls with overlay bars. -->
+  <Style x:Key="MultilineTextBox" TargetType="TextBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="-2,0,0,0" />
+    <Setter Property="AcceptsReturn" Value="True" />
+    <Setter Property="AcceptsTab" Value="False" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="CaretBrush" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Grid Background="{TemplateBinding Background}">
+            <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       Margin="{TemplateBinding Padding}" Padding="2,0,0,0" TextWrapping="Wrap" IsHitTestVisible="False" Visibility="Collapsed" />
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ui:Ui.IsEmpty" Value="True">
+              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= .textSelection(.enabled) ================= -->
+  <!-- A read-only TextBox that looks like a TextBlock: Text="{Binding ..., Mode=OneWay}". Not a tab stop, as on the Mac. -->
+  <Style x:Key="SelectableText" TargetType="TextBox" BasedOn="{StaticResource TextInputBase}">
+    <Setter Property="IsReadOnly" Value="True" />
+    <Setter Property="IsReadOnlyCaretVisible" Value="False" />
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="-2,0,0,0" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource TextSelectionBrush}" />
+    <Setter Property="SelectionOpacity" Value="0.35" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" Background="{TemplateBinding Background}" Margin="{TemplateBinding Padding}" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

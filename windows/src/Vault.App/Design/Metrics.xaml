@@ -1,0 +1,39 @@
+<!--
+  Corner radii, spacing and sizes that the Swift views repeat. Values are the Swift numbers, in DIPs.
+  The window and column sizes (sidebar 190, list 300, details 500, rows 56) live in Swift's Metrics enum
+  (VaultModel.swift); use the port of that enum for them, not a copy here.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- RoundedRectangle(cornerRadius:) values -->
+  <CornerRadius x:Key="RadiusControl">5</CornerRadius>        <!-- bordered push button, text field, popup button -->
+  <CornerRadius x:Key="RadiusSmall">6</CornerRadius>          <!-- sidebar rows, tab pills, section headers, toolbar buttons -->
+  <CornerRadius x:Key="RadiusChip">7</CornerRadius>           <!-- group chips, search field, quiet buttons, inset fields -->
+  <CornerRadius x:Key="RadiusRow">8</CornerRadius>            <!-- RowHighlight, attachment rows, icon tiles -->
+  <CornerRadius x:Key="RadiusConfirmation">9</CornerRadius>   <!-- ConfirmationButtonStyle, settings nav items -->
+  <CornerRadius x:Key="RadiusCard">10</CornerRadius>          <!-- details cards (Palette.card) -->
+  <CornerRadius x:Key="RadiusTile">12</CornerRadius>          <!-- large icon tiles, value boxes -->
+  <CornerRadius x:Key="RadiusSection">13</CornerRadius>       <!-- settings sections, confirmation rows, overlays -->
+  <CornerRadius x:Key="RadiusPanel">14</CornerRadius>         <!-- utilities cards -->
+  <CornerRadius x:Key="RadiusLarge">16</CornerRadius>         <!-- backpack card, proxy hero -->
+  <CornerRadius x:Key="RadiusStatus">18</CornerRadius>        <!-- ConfirmationStatusPanel symbol tile -->
+  <CornerRadius x:Key="RadiusSheet">10</CornerRadius>         <!-- sheets and alerts -->
+  <CornerRadius x:Key="RadiusMenu">7</CornerRadius>           <!-- menus and popovers -->
+  <CornerRadius x:Key="RadiusMenuItem">4</CornerRadius>       <!-- highlighted menu item -->
+  <CornerRadius x:Key="RadiusCapsule">999</CornerRadius>      <!-- Capsule() -->
+
+  <!-- Spacing: SwiftUI's default stack spacing between ordinary views on macOS is 8. -->
+  <sys:Double x:Key="SpacingDefault">8</sys:Double>
+  <Thickness x:Key="SheetPadding">20</Thickness>              <!-- .padding(20) of most sheets -->
+  <Thickness x:Key="CardRowPadding">12,8,12,8</Thickness>      <!-- DetailRow / LedgerRow -->
+  <Thickness x:Key="SettingRowPadding">14</Thickness>          <!-- setting(...) -->
+  <Thickness x:Key="DetailsContentPadding">20,14,20,20</Thickness>
+  <sys:Double x:Key="DetailRowLabelWidth">104</sys:Double>    <!-- DetailRow label column -->
+
+  <!-- Motion: .snappy(duration: 0.22) and the faster .snappy(duration: 0.18) of the groups editor. -->
+  <Duration x:Key="SnappyDuration">0:0:0.22</Duration>
+  <Duration x:Key="SnappyFastDuration">0:0:0.18</Duration>
+  <Duration x:Key="HoverDuration">0:0:0.1</Duration>
+</ResourceDictionary>

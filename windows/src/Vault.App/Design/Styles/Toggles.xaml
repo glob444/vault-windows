@@ -1,0 +1,432 @@
+<!--
+  Toggles and pickers. SwiftUI to WPF:
+    Toggle(...) / .toggleStyle(.checkbox)        CheckBox (implicit)
+    Toggle(...).toggleStyle(.switch)             CheckBox Style="{StaticResource Switch}"; .controlSize(.small) is ui:Ui.ControlSize="Small";
+                                                 .tint(color) is Background="..."; .labelsHidden() is no Content + AutomationProperties.Name
+    Picker(...).pickerStyle(.radioGroup)         RadioButton (implicit)
+    Picker(...).pickerStyle(.segmented)          ListBox Style="{StaticResource Segmented}"
+    Stepper(label, value:, in:)                  ui:Stepper (implicit)
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:Vault.App.Design">
+
+  <!-- ================= Checkbox ================= -->
+  <Style x:Key="Checkbox" TargetType="CheckBox">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ui:Ui.CornerRadius" Value="3.5" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="BoxArea" Width="14" Height="14" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{DynamicResource CheckFillBrush}" Effect="{DynamicResource ButtonShadow}" />
+              <Border x:Name="Box" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{DynamicResource CheckFillBrush}"
+                      BorderBrush="{DynamicResource CheckStrokeBrush}" BorderThickness="1" />
+              <ui:SymbolIcon x:Name="Mark" Symbol="checkmark" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
+              <Border x:Name="Dash" Width="7" Height="2" CornerRadius="1" Background="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
+              <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+                      CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+            </Grid>
+            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Content" Value="{x:Null}">
+              <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource CardStrokeStrongBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="Transparent" />
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Box" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="Transparent" />
+              <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="BoxArea" Property="Opacity" Value="0.5" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ControlSize" Value="Small">
+              <Setter TargetName="BoxArea" Property="Width" Value="12" />
+              <Setter TargetName="BoxArea" Property="Height" Value="12" />
+              <Setter TargetName="Mark" Property="FontSize" Value="8" />
+              <Setter TargetName="Label" Property="Margin" Value="5,0,0,0" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ControlSize" Value="Mini">
+              <Setter TargetName="BoxArea" Property="Width" Value="10" />
+              <Setter TargetName="BoxArea" Property="Height" Value="10" />
+              <Setter TargetName="Mark" Property="FontSize" Value="7" />
+              <Setter TargetName="Label" Property="Margin" Value="4,0,0,0" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Small">
+        <Setter Property="FontSize" Value="11" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ControlSize" Value="Mini">
+        <Setter Property="FontSize" Value="9" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="CheckBox" BasedOn="{StaticResource Checkbox}" />
+
+  <!-- ================= Switch ================= -->
+  <Style x:Key="Switch" TargetType="CheckBox">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- The Mac puts a switch's label before it. -->
+            <ContentPresenter x:Name="Label" Margin="0,0,8,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Grid Grid.Column="1" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <ui:SwitchVisual x:Name="Track" IsOn="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"
+                               OnBrush="{TemplateBinding Background}" OffBrush="{DynamicResource SwitchTrackOffBrush}"
+                               KnobBrush="{DynamicResource SwitchKnobBrush}" StrokeBrush="{DynamicResource HairlineBrush}" />
+              <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="14" />
+            </Grid>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Content" Value="{x:Null}">
+              <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Track" Property="Opacity" Value="0.85" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Track" Property="Opacity" Value="0.85" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="Track" Property="Opacity" Value="0.5" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ControlSize" Value="Small">
+              <Setter TargetName="Ring" Property="CornerRadius" Value="11.5" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ControlSize" Value="Mini">
+              <Setter TargetName="Ring" Property="CornerRadius" Value="10" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= Radio button ================= -->
+  <Style x:Key="Radio" TargetType="RadioButton">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="BoxArea" Width="14" Height="14" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <Ellipse x:Name="Shadow" Fill="{DynamicResource CheckFillBrush}" Effect="{DynamicResource ButtonShadow}" />
+              <Ellipse x:Name="Circle" Fill="{DynamicResource CheckFillBrush}" Stroke="{DynamicResource CheckStrokeBrush}" StrokeThickness="1" />
+              <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
+              <Ellipse x:Name="Ring" Margin="-3" StrokeThickness="3" Stroke="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+            </Grid>
+            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Content" Value="{x:Null}">
+              <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource CardStrokeStrongBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Circle" Property="Fill" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+              <Setter TargetName="Circle" Property="Stroke" Value="Transparent" />
+              <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Circle" Property="Opacity" Value="0.8" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="BoxArea" Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="RadioButton" BasedOn="{StaticResource Radio}" />
+
+  <!-- ================= Segmented picker ================= -->
+  <Style x:Key="SegmentItem" TargetType="ListBoxItem">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Grid Background="Transparent">
+            <Border x:Name="Shadow" CornerRadius="5" Background="{DynamicResource SegmentSelectedBrush}" Effect="{DynamicResource ButtonShadow}" Visibility="Collapsed" />
+            <Border x:Name="Chip" CornerRadius="5" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" />
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chip" Property="Background" Value="{DynamicResource HoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Shadow" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SegmentSelectedBrush}" />
+              <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource SelectionStrokeBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Segmented" TargetType="ListBox">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SegmentTrackBrush}" />
+    <Setter Property="SelectionMode" Value="Single" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Cycle" />
+    <Setter Property="ItemContainerStyle" Value="{StaticResource SegmentItem}" />
+    <Setter Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate>
+          <UniformGrid Rows="1" />
+        </ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <Grid>
+            <Border CornerRadius="6" Background="{TemplateBinding Background}" Padding="1">
+              <ItemsPresenter />
+            </Border>
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="9" Visibility="Collapsed" IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsKeyboardFocusWithin" Value="True" />
+                <Condition Property="ui:FocusRing.IsVisible" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </MultiTrigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="ui:Ui.ControlSize" Value="Small">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="MinHeight" Value="18" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ================= Stepper ================= -->
+  <Style x:Key="StepperArrow" TargetType="RepeatButton">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Interval" Value="90" />
+    <Setter Property="Delay" Value="400" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RepeatButton">
+          <Border x:Name="Area" Background="Transparent">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Area" Property="Background" Value="{DynamicResource SelectionBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ui:Stepper">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:Stepper">
+          <DockPanel>
+            <ContentPresenter x:Name="Header" Content="{TemplateBinding Header}" Margin="0,0,6,0" VerticalAlignment="Center" />
+            <Grid Width="13" Height="22" VerticalAlignment="Center">
+              <Border CornerRadius="4" Background="{DynamicResource ButtonFillBrush}" Effect="{DynamicResource ButtonShadow}" />
+              <Border CornerRadius="4" Background="{DynamicResource ButtonFillBrush}" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" ClipToBounds="True">
+                <Grid>
+                  <Grid.RowDefinitions>
+                    <RowDefinition />
+                    <RowDefinition />
+                  </Grid.RowDefinitions>
+                  <RepeatButton x:Name="PART_Up" Style="{StaticResource StepperArrow}" AutomationProperties.Name="Increment">
+                    <ui:SymbolIcon Symbol="chevron.up" FontSize="6" FontWeight="Bold" />
+                  </RepeatButton>
+                  <RepeatButton x:Name="PART_Down" Grid.Row="1" Style="{StaticResource StepperArrow}" AutomationProperties.Name="Decrement">
+                    <ui:SymbolIcon Symbol="chevron.down" FontSize="6" FontWeight="Bold" />
+                  </RepeatButton>
+                </Grid>
+              </Border>
+              <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="7" Visibility="Collapsed" IsHitTestVisible="False" />
+            </Grid>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Header" Value="{x:Null}">
+              <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ================= Color well ================= -->
+  <Style x:Key="SwatchButton" TargetType="Button">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Ellipse Fill="{TemplateBinding Background}" Stroke="{DynamicResource HairlineBrush}" StrokeThickness="1" />
+            <Ellipse x:Name="Ring" Margin="-2" StrokeThickness="2" Stroke="{DynamicResource FocusRingBrush}" Visibility="Collapsed" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ui:ColorWell">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:ColorWell">
+          <Grid>
+            <Border CornerRadius="5" Background="{DynamicResource ButtonFillBrush}" Effect="{DynamicResource ButtonShadow}" />
+            <Border x:Name="Chrome" CornerRadius="5" Background="{DynamicResource ButtonFillBrush}" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" Padding="3">
+              <Border CornerRadius="3" Background="{TemplateBinding SelectedBrush}" />
+            </Border>
+            <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+            </Trigger>
+            <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Focused">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>
