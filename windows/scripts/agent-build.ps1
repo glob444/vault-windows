@@ -76,6 +76,8 @@ foreach ($path in $Own) {
         Get-ChildItem $live -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | ForEach-Object { $_.FullName }
     } else { @($live) }
     if ($files) {
+        # Without this, Windows PowerShell may put a byte-order mark in front of the first piped path.
+        $OutputEncoding = New-Object System.Text.UTF8Encoding $false
         $ignored = @($files | & git -C $repo check-ignore --stdin 2>$null)
         if ($ignored.Count -gt 0) {
             throw "These files are ignored by .gitignore and can never be committed. Rename them or their folder:`n  " + ($ignored -join "`n  ")
