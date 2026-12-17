@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Vault.Core;
 
@@ -163,12 +166,67 @@ public sealed class AccountImporterTests
         Assert.Empty(AccountImporter.ParseText("just some prose without structure\nsecond line", "x.txt"));
     }
 
-    // MARK: Windows additions. Line endings, byte-order marks and encodings that Windows files carry. Each test
-    // asserts what the Swift code does with the same bytes (see the comment at the top of AccountImporter.cs).
+    // MARK: Windows additions. Line endings, byte-order marks and encodings that Windows files carry. Line endings
+    // behave as in Swift. Byte-order marks and UTF-16 are a deliberate Windows difference from Swift (see the top
+    // of AccountImporter.cs): a marked UTF-8 file and a UTF-16 file with a mark give exactly what the same text
+    // saved as plain UTF-8 gives.
 
-    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+    private static readonly UnicodeEncoding Utf16LE = new(bigEndian: false, byteOrderMark: true);
+    private static readonly UnicodeEncoding Utf16BE = new(bigEndian: true, byteOrderMark: true);
 
-    private static byte[] WithBom(string text) => [.. Utf8Bom, .. Encoding.UTF8.GetBytes(text)];
+    /// <summary>
+    /// <paramref name="text"/> as Windows tools save it with a byte-order mark: UTF-8 (old Notepad, PowerShell 5.1's
+    /// <c>-Encoding UTF8</c>), UTF-16 LE (Notepad's "Unicode", PowerShell 5.1's <c>&gt;</c>) and UTF-16 BE.
+    /// </summary>
+    private static IEnumerable<(string Name, byte[] Bytes)> MarkedEncodings(string text)
+    {
+        yield return ("UTF-8 with mark", [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(text)]);
+        yield return ("UTF-16 LE", [.. Utf16LE.GetPreamble(), .. Utf16LE.GetBytes(text)]);
+        yield return ("UTF-16 BE", [.. Utf16BE.GetPreamble(), .. Utf16BE.GetBytes(text)]);
+    }
+
+    /// <summary>Field ids are new on every parse; everything else must be equal.</summary>
+    private static List<ImportedAccount> WithoutFieldIds(IEnumerable<ImportedAccount> accounts) =>
+        accounts.Select(a => a with { Fields = a.Fields.Map(f => f with { Id = Guid.Empty }) }).ToList();
+
+    /// <summary>Parses <paramref name="text"/> as plain UTF-8, checks that every marked encoding gives the same accounts, and returns them.</summary>
+    private static List<ImportedAccount> AssertParsesLikePlainUtf8(string text, string filename)
+    {
+        var expected = AccountImporter.Parse(Encoding.UTF8.GetBytes(text), filename);
+        foreach (var (name, bytes) in MarkedEncodings(text))
+        {
+            var actual = AccountImporter.Parse(bytes, filename);
+            Assert.True(WithoutFieldIds(expected).SequenceEqual(WithoutFieldIds(actual)), $"{name} parses differently from plain UTF-8");
+        }
+        return expected;
+    }
+
+    /// <summary>UTF-16 code units written as they are, so unpaired surrogates survive (an encoder would replace them).</summary>
+    private static byte[] RawUtf16(string text, bool bigEndian)
+    {
+        var bytes = new byte[2 + text.Length * 2];
+        if (bigEndian) BinaryPrimitives.WriteUInt16BigEndian(bytes, 0xFEFF);
+        else BinaryPrimitives.WriteUInt16LittleEndian(bytes, 0xFEFF);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var unit = bytes.AsSpan(2 + i * 2, 2);
+            if (bigEndian) BinaryPrimitives.WriteUInt16BigEndian(unit, text[i]);
+            else BinaryPrimitives.WriteUInt16LittleEndian(unit, text[i]);
+        }
+        return bytes;
+    }
+
+    /// <summary>Bytes that look random but are the same on every run (SHA-256 of a counter).</summary>
+    private static byte[] NoiseBytes(int count, int seed)
+    {
+        var output = new byte[count];
+        for (var block = 0; block * 32 < count; block++)
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{seed}/{block}")));
+            hash.AsSpan(0, Math.Min(32, count - block * 32)).CopyTo(output.AsSpan(block * 32));
+        }
+        return output;
+    }
 
     [Fact]
     public void TestCrlfSheetLeavesNoCarriageReturnInValues()
@@ -210,52 +268,133 @@ public sealed class AccountImporterTests
     }
 
     [Fact]
-    public void TestByteOrderMarkBeforeKeyValueSheetIsHarmless()
+    public void TestMarkedAndUtf16KeyValueSheetsMatchPlainUtf8()
     {
-        var alice = Assert.Single(AccountImporter.Parse(WithBom("Login: alice\r\nPassword: s\r\n"), "alice.txt"));
+        var alice = Assert.Single(AssertParsesLikePlainUtf8("Login: alice\r\nPassword: p\u00E4\uD83D\uDE00ss\r\nEmail: a@b.c\r\n\u0421\u0442\u0440\u0430\u043D\u0430: \u041F\u043E\u043B\u044C\u0448\u0430\r\n", "alice.txt"));
         Assert.Equal("alice", alice.Login);
-        Assert.Equal("s", alice.Password);
-        var bob = Assert.Single(AccountImporter.Parse(WithBom("<Username>: bob\r\n<Password>: t\r\n"), "bob.txt"));
+        Assert.Equal("p\u00E4\uD83D\uDE00ss", alice.Password);
+        Assert.Equal(new[] { "Email", "\u0421\u0442\u0440\u0430\u043D\u0430" }, alice.Fields.Select(f => f.Label));
+        var bob = Assert.Single(AssertParsesLikePlainUtf8("<Username>: bob\r\n<Password>: t\r\n", "bob.txt"));
         Assert.Equal("bob", bob.Login);
         Assert.Equal("t", bob.Password);
     }
 
     [Fact]
-    public void TestByteOrderMarkStaysInCombineLineLogin()
+    public void TestMarkedAndUtf16CombineLinesMatchPlainUtf8()
     {
-        // Swift behaviour, reported to the team lead: the BOM becomes part of the first login.
-        var accounts = AccountImporter.Parse(WithBom($"a1:p1:::{Shared}:::{Identity}\r\na2:p2:::{Shared}:::{Identity}\r\n"), "list.txt");
-        Assert.Equal(new[] { "\uFEFFa1", "a2" }, accounts.Select(a => a.Login));
+        // Swift (and this port before the Windows difference) put U+FEFF in front of the first login.
+        var accounts = AssertParsesLikePlainUtf8($"a1:p1:::{Shared}:::{Identity}\r\na2:p2:::{Shared}:::{Identity}\r\n", "list.txt");
+        Assert.Equal(new[] { "a1", "a2" }, accounts.Select(a => a.Login));
+        Assert.All(accounts, a => Assert.Equal(Identity, a.IdentitySecret));
     }
 
     [Fact]
-    public void TestByteOrderMarkStaysInLoneValue()
+    public void TestMarkedAndUtf16LoneValuesMatchPlainUtf8()
     {
-        // Swift behaviour, reported to the team lead: the BOM stays in front of the code.
-        Assert.Equal("\uFEFF2MRAX-4Z6WX-FGPHX", AccountImporter.LoneValue(WithBom("2MRAX-4Z6WX-FGPHX\r\n")));
-        Assert.Equal("2MRAX-4Z6WX-FGPHX", AccountImporter.LoneValue(Encoding.UTF8.GetBytes("2MRAX-4Z6WX-FGPHX\r\n")));
+        // Swift kept U+FEFF in front of the code and rejected UTF-16 as binary.
+        foreach (var text in new[] { "2MRAX-4Z6WX-FGPHX\r\n", "2MRAX-4Z6WX-FGPHX", "  \u043A\u043E\u0434-\u00E4\uD83D\uDE00  \n\n" })
+        {
+            var expected = AccountImporter.LoneValue(Encoding.UTF8.GetBytes(text));
+            Assert.NotNull(expected);
+            Assert.DoesNotContain("\uFEFF", expected, StringComparison.Ordinal);
+            foreach (var (name, bytes) in MarkedEncodings(text))
+            {
+                Assert.True(expected == AccountImporter.LoneValue(bytes), $"{name}: {text}");
+            }
+        }
+        Assert.Equal("2MRAX-4Z6WX-FGPHX", AccountImporter.LoneValue(MarkedEncodings("2MRAX-4Z6WX-FGPHX\r\n").Last().Bytes));
+        foreach (var (_, bytes) in MarkedEncodings("line one\r\nline two\r\n")) Assert.Null(AccountImporter.LoneValue(bytes));
     }
 
     [Fact]
-    public void TestByteOrderMarkStaysInUnknownLabelAndHidesFirstSectionMarker()
+    public void TestMarkedAndUtf16FirstLineSectionMarkerAndUnknownLabelMatchPlainUtf8()
     {
-        // Swift behaviour: an unknown first label keeps the BOM, and a ">>> Mail <<<" first line is not a section marker.
-        var accounts = AccountImporter.Parse(WithBom("Hobby: chess\r\nLogin: alice\r\n"), "alice.txt");
-        Assert.Equal("\uFEFFHobby", Assert.Single(accounts).Fields.First?.Label);
-        var mail = Assert.Single(AccountImporter.Parse(WithBom(">>> Mail <<<\r\nLogin: alice\r\nPassword: s\r\n"), "alice.txt"));
-        Assert.Equal("s", mail.Password);
-        var plain = Assert.Single(AccountImporter.Parse(Encoding.UTF8.GetBytes(">>> Mail <<<\r\nLogin: alice\r\nPassword: s\r\n"), "alice.txt"));
-        Assert.Null(plain.Password);
-        Assert.Equal("s", plain.Fields.FirstOrDefault(f => f.Label == "Email password")?.Value);
+        // Swift did not see a ">>> Mail <<<" first line after a mark, and kept U+FEFF in an unknown first label.
+        var mail = Assert.Single(AssertParsesLikePlainUtf8(">>> Mail <<<\r\nLogin: alice\r\nPassword: s\r\n", "alice.txt"));
+        Assert.Null(mail.Password);
+        Assert.Equal("s", mail.Fields.FirstOrDefault(f => f.Label == "Email password")?.Value);
+        var hobby = Assert.Single(AssertParsesLikePlainUtf8("Hobby: chess\r\nLogin: alice\r\n", "alice.txt"));
+        Assert.Equal("Hobby", hobby.Fields.First?.Label);
     }
 
     [Fact]
-    public void TestUtf16TextIsTreatedAsBinary()
+    public void TestUtf8WithoutByteOrderMarkRules()
     {
-        // Notepad's "Unicode" (UTF-16 LE with a BOM): NUL bytes make decodeText reject it, as in Swift.
-        var utf16 = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("Login: alice\r\nPassword: s\r\n")).ToArray();
-        Assert.Empty(AccountImporter.Parse(utf16, "alice.txt"));
-        Assert.Null(AccountImporter.LoneValue(Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("2MRAX-4Z6WX-FGPHX")).ToArray()));
+        static byte[] Convert(byte[] bytes) => AccountImporter.Utf8WithoutByteOrderMark(bytes).ToArray();
+        const string text = "Login: \u00E4 \uD83D\uDE00\r\n";
+        var utf8 = Encoding.UTF8.GetBytes(text);
+        foreach (var (name, bytes) in MarkedEncodings(text)) Assert.True(utf8.SequenceEqual(Convert(bytes)), name);
+        // Only one mark goes: a second U+FEFF is part of the text.
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'a' }, Convert([0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, (byte)'a']));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'a' }, Convert([0xFF, 0xFE, 0xFF, 0xFE, (byte)'a', 0x00]));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'a' }, Convert([0xFE, 0xFF, 0xFE, 0xFF, 0x00, (byte)'a']));
+        // A mark alone is empty content.
+        foreach (var mark in new byte[][] { [0xEF, 0xBB, 0xBF], [0xFF, 0xFE], [0xFE, 0xFF] }) Assert.Empty(Convert(mark));
+        // Unchanged: no mark (nothing is guessed, not even for UTF-16 without a mark), the UTF-32 marks, an odd
+        // length, unpaired surrogates in either byte order.
+        byte[][] unchanged =
+        [
+            [], utf8, [0xCF, 0xE0, 0xF0], Encoding.Unicode.GetBytes(text), Encoding.BigEndianUnicode.GetBytes(text),
+            [0xEF, 0xBB], [0xFF], [0xFE],
+            [0xFF, 0xFE, 0x00, 0x00, (byte)'a', 0x00, 0x00, 0x00], [0x00, 0x00, 0xFE, 0xFF, 0x00, 0x00, 0x00, (byte)'a'],
+            [0xFF, 0xFE, (byte)'a', 0x00, (byte)'b'], [0xFE, 0xFF, 0x00],
+            RawUtf16("a\uD800b", bigEndian: false), RawUtf16("a\uDC00", bigEndian: false), RawUtf16("\uD800", bigEndian: false),
+            RawUtf16("a\uD800b", bigEndian: true), RawUtf16("\uDC00\uD800", bigEndian: true), RawUtf16("a\uD800", bigEndian: true),
+        ];
+        foreach (var bytes in unchanged) Assert.Equal(bytes, Convert(bytes));
+        // A valid surrogate pair is converted.
+        Assert.Equal(Encoding.UTF8.GetBytes("\uD83D\uDE00"), Convert(RawUtf16("\uD83D\uDE00", bigEndian: true)));
+    }
+
+    [Fact]
+    public void TestTextChecksApplyToTheConvertedContent()
+    {
+        static string? Decode(byte[] bytes) => AccountImporter.DecodeText(AccountImporter.Utf8WithoutByteOrderMark(bytes));
+        static byte[] Utf16(string text) => [.. Utf16LE.GetPreamble(), .. Utf16LE.GetBytes(text)];
+        Assert.Equal("Login: alice", Decode(Utf16("Login: alice")));
+        // The size limit counts the UTF-8 text: 512 KiB of ASCII takes 1 MiB in UTF-16.
+        Assert.NotNull(Decode(Utf16(new string('a', 512 * 1024))));
+        Assert.Null(Decode(Utf16(new string('a', 512 * 1024 + 1))));
+        // NUL and control characters in the text itself still mark it as binary.
+        Assert.Null(Decode(Utf16("Login: alice\0")));
+        Assert.NotNull(Decode(Utf16(new string('a', 19) + "\u0001")));
+        Assert.Null(Decode(Utf16(new string('a', 18) + "\u0001")));
+        // Content that is only a mark is empty, which is not text.
+        Assert.Null(Decode([0xFF, 0xFE]));
+    }
+
+    [Fact]
+    public void TestBinaryDataBehindAMarkIsNotImported()
+    {
+        var inputs = new List<byte[]>();
+        foreach (var bigEndian in new[] { false, true })
+        {
+            byte[] mark = bigEndian ? [0xFE, 0xFF] : [0xFF, 0xFE];
+            // Random bytes, even and odd lengths, so most are not valid UTF-16 and are left as they are.
+            foreach (var length in new[] { 255, 256, 4095, 4096, 100_000 })
+            {
+                for (var seed = 0; seed < 8; seed++) inputs.Add([.. mark, .. NoiseBytes(length, seed)]);
+            }
+            // Odd length, with and without NUL bytes. Read as Windows-1251 before ("\u044F\u044EABC"), rejected now.
+            inputs.Add([.. mark, (byte)'A', (byte)'B', (byte)'C']);
+            inputs.Add([.. mark, (byte)'L', 0x00, (byte)'o']);
+            // Readable text with an unpaired surrogate, with NUL bytes (ASCII) and without (CJK).
+            inputs.Add(RawUtf16("Login: alice\uD800\r\nPassword: s\r\n", bigEndian));
+            inputs.Add(RawUtf16("2MRAX-4Z6WX\uDC00-FGPHX", bigEndian));
+            inputs.Add(RawUtf16("\u4E2D\uDC41\u4E2D", bigEndian));
+            inputs.Add(RawUtf16("\u4E2D\uD841", bigEndian));
+            // Only a mark.
+            inputs.Add(mark);
+        }
+        inputs.Add([0xEF, 0xBB, 0xBF]);
+        // UTF-32 with a mark is not converted and stays binary, as before.
+        inputs.Add([0xFF, 0xFE, 0x00, 0x00, .. new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("2MRAX-4Z6WX-FGPHX")]);
+        inputs.Add([0x00, 0x00, 0xFE, 0xFF, .. new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetBytes("2MRAX-4Z6WX-FGPHX")]);
+        foreach (var bytes in inputs)
+        {
+            Assert.Empty(AccountImporter.Parse(bytes, "noise.bin"));
+            Assert.Null(AccountImporter.LoneValue(bytes));
+        }
     }
 
     [Fact]
@@ -270,25 +409,20 @@ public sealed class AccountImporterTests
     }
 
     [Fact]
-    public void TestMaFileWithByteOrderMarkAndCrlf()
+    public void TestMarkedAndUtf16MaFilesMatchPlainUtf8()
     {
-        var json = $"{{\r\n  \"shared_secret\": \"{Shared}\",\r\n  \"identity_secret\": \"{Identity}\",\r\n  \"account_name\": \"harbor01\",\r\n  \"Session\": {{ \"SteamID\": 76561198000000001 }}\r\n}}\r\n";
-        var acc = Assert.Single(AccountImporter.Parse(WithBom(json), "harbor01.maFile"));
+        // Swift stored the maFile text with U+FEFF in front, and no text at all for a UTF-16 maFile.
+        var json = $"{{\r\n  \"shared_secret\": \"{Shared}\",\r\n  \"identity_secret\": \"{Identity}\",\r\n  \"account_name\": \"harbor01\",\r\n"
+            + "  \"device_id\": \"android:\u00E4\uD83D\uDE00\",\r\n  \"Session\": { \"SteamID\": 76561198000000001 }\r\n}\r\n";
+        var acc = Assert.Single(AssertParsesLikePlainUtf8(json, "harbor01.maFile"));
         Assert.Equal("harbor01", acc.Login);
         Assert.Equal("76561198000000001", acc.SteamID);
-        // `String(data:encoding: .utf8)` keeps the BOM, so the stored maFile text starts with U+FEFF.
-        Assert.Equal("\uFEFF" + json, acc.MaFileJSON);
-    }
-
-    [Fact]
-    public void TestUtf16MaFileParsesWithoutRawJson()
-    {
-        var json = $"{{\"shared_secret\":\"{Shared}\",\"identity_secret\":\"{Identity}\",\"account_name\":\"harbor01\"}}";
-        var utf16 = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(json)).ToArray();
-        var acc = Assert.Single(AccountImporter.Parse(utf16, "harbor01.maFile"));
-        Assert.Equal("harbor01", acc.Login);
+        Assert.Equal("android:\u00E4\uD83D\uDE00", acc.DeviceID);
         Assert.True(acc.HasGuard);
-        Assert.Null(acc.MaFileJSON);
+        foreach (var (name, bytes) in MarkedEncodings(json))
+        {
+            Assert.True(json == Assert.Single(AccountImporter.Parse(bytes, "harbor01.maFile")).MaFileJSON, name);
+        }
     }
 
     [Fact]

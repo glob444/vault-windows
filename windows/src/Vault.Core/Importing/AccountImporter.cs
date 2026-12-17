@@ -11,18 +11,22 @@ namespace Vault.Core;
 // Character (`count`, `firstIndex(of:)`, `filter`, `prefix(1)`, `contains(" ")`, `isLetter`, `isNumber`)
 // goes through ModelText, which works on grapheme clusters exactly like Swift's Character.
 //
-// Line endings, byte-order marks and encodings (what the Swift code does, reproduced here and pinned
-// by AccountImporterTests):
-//  - Lines come from `components(separatedBy: .newlines)`, which splits on every single newline
-//    character (U+000A-U+000D, U+0085, U+2028, U+2029). "\r\n" therefore yields an empty piece between
-//    "\r" and "\n", which is skipped like any blank line, and a lone "\r" also ends a line. No value keeps
-//    a trailing "\r".
-//  - `String(data:encoding: .utf8)` keeps a UTF-8 byte-order mark as U+FEFF, and `.whitespaces` does not
-//    trim it. So the first line of a file saved "UTF-8 with BOM" starts with U+FEFF. `normalize` drops it
-//    from a key ("Login: x" still works), but a combine line keeps it in the login, a lone value keeps it,
-//    an unknown label keeps it, and a ">>>" section marker on the first line is not recognised.
-//  - UTF-16 text (Notepad's "Unicode") contains NUL bytes, so `decodeText` rejects it as binary.
-//  - Text that is not valid UTF-8 is read as Windows-1251.
+// Line endings (as in Swift, pinned by AccountImporterTests): lines come from
+// `components(separatedBy: .newlines)`, which splits on every single newline character (U+000A-U+000D,
+// U+0085, U+2028, U+2029). "\r\n" therefore yields an empty piece between "\r" and "\n", which is skipped
+// like any blank line, and a lone "\r" also ends a line. No value keeps a trailing "\r".
+//
+// Byte-order marks and UTF-16: a DELIBERATE WINDOWS DIFFERENCE from the Swift original (team lead's
+// decision). Windows files very often start with a UTF-8 byte-order mark (Notepad before Windows 10 1903,
+// PowerShell 5.1's Out-File/Set-Content -Encoding UTF8) or are UTF-16 with a mark (Notepad's "Unicode",
+// PowerShell 5.1's `>` redirection). The Swift code keeps a UTF-8 mark as U+FEFF, which then sticks to
+// the first combine-line login, a lone value or an unknown label and hides a ">>>" marker on the first
+// line, and it rejects UTF-16 text as binary because of its NUL bytes. Here every file's bytes go
+// through `Utf8WithoutByteOrderMark` first (in Parse, LoneValue and SDAStore.MaFileData), so a marked
+// UTF-8 file and a UTF-16 LE/BE file with a mark give exactly what the same text saved as plain UTF-8
+// gives, including the stored maFile JSON. Nothing is guessed for files without a mark: those are read
+// as in Swift (UTF-8, else Windows-1251). A file that starts with a UTF-16 mark but is not valid UTF-16
+// is left as it is and so is rejected by `DecodeText`, never imported as Windows-1251 text.
 
 /// <summary>
 /// One account's worth of data gathered from any number of files. Everything is
@@ -107,6 +111,8 @@ public static class AccountImporter
 {
     public static List<ImportedAccount> Parse(ReadOnlySpan<byte> data, string filename)
     {
+        // Windows difference (see the top of this file): marks and UTF-16 are dealt with before anything else.
+        data = Utf8WithoutByteOrderMark(data);
         MaFile? ma;
         try { ma = MaFile.Parse(data); }
         catch (JsonException) { ma = null; }
@@ -119,7 +125,9 @@ public static class AccountImporter
                 IdentitySecret = ma.IdentitySecret,
                 RevocationCode = ma.RevocationCode,
                 DeviceID = ma.DeviceID,
-                // Null when the maFile is not UTF-8 (a UTF-16 maFile still parses above); a BOM stays as U+FEFF.
+                // Never starts with U+FEFF, and a UTF-16 maFile with a mark keeps its text (as UTF-8). As in Swift
+                // for the other encodings VaultJson reads: null for UTF-32 with a mark (not valid UTF-8), and the
+                // bytes taken as UTF-8, NUL characters included, for UTF-16 or UTF-32 without a mark.
                 MaFileJSON = ModelText.DecodeUtf8(data),
                 Sources = [filename],
             };
@@ -404,7 +412,14 @@ public static class AccountImporter
         finally { CryptographicOperations.ZeroMemory(d); }
     }
 
-    /// <summary>Text-like files only; binary data (images, archives) is left to the caller.</summary>
+    /// <summary>
+    /// Text-like files only; binary data (images, archives) is left to the caller.
+    /// <para>
+    /// Windows: <paramref name="data"/> is the file's content after <see cref="Utf8WithoutByteOrderMark"/>, so the
+    /// size limit and the binary checks below apply to the converted text: a UTF-16 file is not rejected for the
+    /// NUL bytes of its encoding, while a NUL or control character in its text still counts.
+    /// </para>
+    /// </summary>
     internal static string? DecodeText(ReadOnlySpan<byte> data)
     {
         if (data.Length > 512 * 1024 || data.IsEmpty) return null;
@@ -417,12 +432,45 @@ public static class AccountImporter
             if (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) control++;
         }
         if (control * 20 > head.Length) return null;
+        // Windows addition: a UTF-16 mark that is still here belongs to a file that is not valid UTF-16 (odd length,
+        // an unpaired surrogate), which is binary data, not Windows-1251 text starting with "яю" or "юя".
+        if (data.StartsWith<byte>([0xFF, 0xFE]) || data.StartsWith<byte>([0xFE, 0xFF])) return null;
         if (ModelText.DecodeUtf8(data) is { } s) return s;
         // `String(data:encoding: .windowsCP1251)`. Every byte has a mapping in Windows-1251 (0x98, which
         // Microsoft's table maps to U+0098, included), so this does not fail in practice.
         try { return WindowsCP1251.GetString(data); }
         catch (DecoderFallbackException) { return null; }
     }
+
+    /// <summary>
+    /// Windows addition, with no Swift counterpart (see the top of this file): an imported file's bytes as UTF-8
+    /// without a byte-order mark. Every place where a file's bytes enter this package goes through it.
+    /// <list type="bullet">
+    /// <item>EF BB BF (UTF-8 mark): the bytes after the mark.</item>
+    /// <item>FF FE or FE FF (UTF-16 LE or BE mark, but not the UTF-32 LE mark FF FE 00 00), an even length, and the
+    /// rest valid UTF-16 in that byte order: the text re-encoded as UTF-8, without a mark.</item>
+    /// <item>Anything else, including a UTF-16 mark in front of bytes that are not valid UTF-16 (an odd length, an
+    /// unpaired surrogate): the bytes unchanged. No encoding is guessed for a file without a mark.</item>
+    /// </list>
+    /// Only one mark is removed: a second U+FEFF right after it is part of the text.
+    /// </summary>
+    internal static ReadOnlySpan<byte> Utf8WithoutByteOrderMark(ReadOnlySpan<byte> data)
+    {
+        if (data.StartsWith<byte>([0xEF, 0xBB, 0xBF])) return data[3..];
+        Encoding utf16;
+        if (data.StartsWith<byte>([0xFF, 0xFE]) && !data.StartsWith<byte>([0xFF, 0xFE, 0x00, 0x00])) utf16 = StrictUtf16LittleEndian;
+        else if (data.StartsWith<byte>([0xFE, 0xFF])) utf16 = StrictUtf16BigEndian; // 00 00 FE FF (UTF-32 BE) never gets here.
+        else return data;
+        if (data.Length % 2 != 0) return data;
+        string text;
+        try { text = utf16.GetString(data[2..]); }
+        catch (DecoderFallbackException) { return data; }
+        // Valid UTF-16 is valid Unicode, so this encodes without any replacement.
+        return Encoding.UTF8.GetBytes(text);
+    }
+
+    private static readonly UnicodeEncoding StrictUtf16LittleEndian = new(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
+    private static readonly UnicodeEncoding StrictUtf16BigEndian = new(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
 
     /// <summary>The code-page provider is used directly, so nothing global is registered.</summary>
     private static readonly Encoding WindowsCP1251 =
@@ -435,7 +483,8 @@ public static class AccountImporter
     /// </summary>
     public static string? LoneValue(ReadOnlySpan<byte> data)
     {
-        if (DecodeText(data) is not { } text) return null;
+        // Windows difference (see the top of this file): no U+FEFF in front of the code, and UTF-16 files work.
+        if (DecodeText(Utf8WithoutByteOrderMark(data)) is not { } text) return null;
         var lines = SplitLines(text).Select(ModelText.TrimmingWhitespaces).Where(line => line.Length != 0).ToList();
         if (lines.Count != 1) return null;
         var count = lines[0].CharacterCount();

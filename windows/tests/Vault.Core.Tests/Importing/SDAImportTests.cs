@@ -143,17 +143,91 @@ public sealed class SDAImportTests : IDisposable
             Convert.ToHexStringLower(SDACrypto.DeriveKey("pass", [1, 2, 3, 4, 5, 6, 7, 8])));
     }
 
+    /// <summary>The shape SDA for Windows writes (Newtonsoft, extra settings keys, CRLF).</summary>
+    private const string WindowsManifest = "{\r\n  \"encrypted\": false,\r\n  \"first_run\": false,\r\n  \"entries\": [\r\n    {\r\n      \"encryption_iv\": null,\r\n"
+        + "      \"encryption_salt\": null,\r\n      \"filename\": \"76561198000000001.maFile\",\r\n      \"steamid\": 76561198000000001\r\n    }\r\n  ],\r\n"
+        + "  \"periodic_checking\": false,\r\n  \"periodic_checking_interval\": 5,\r\n  \"auto_confirm_market_transactions\": false\r\n}\r\n";
+
+    /// <summary>
+    /// <paramref name="text"/> as Windows tools save it with a byte-order mark: UTF-8 (old Notepad, PowerShell 5.1's
+    /// <c>-Encoding UTF8</c>), UTF-16 LE (Notepad's "Unicode", PowerShell 5.1's <c>&gt;</c>) and UTF-16 BE.
+    /// </summary>
+    private static IEnumerable<(string Name, byte[] Bytes)> MarkedEncodings(string text)
+    {
+        Encoding[] encodings = [new UTF8Encoding(true), new UnicodeEncoding(bigEndian: false, byteOrderMark: true), new UnicodeEncoding(bigEndian: true, byteOrderMark: true)];
+        foreach (var encoding in encodings) yield return (encoding.WebName, [.. encoding.GetPreamble(), .. encoding.GetBytes(text)]);
+    }
+
     [Fact]
     public void TestWindowsManifestWithByteOrderMarkAndCrlfParses()
     {
-        // The shape SDA for Windows writes (Newtonsoft, extra settings keys), saved by an editor with a BOM and CRLF.
-        var json = "{\r\n  \"encrypted\": false,\r\n  \"first_run\": false,\r\n  \"entries\": [\r\n    {\r\n      \"encryption_iv\": null,\r\n"
-            + "      \"encryption_salt\": null,\r\n      \"filename\": \"76561198000000001.maFile\",\r\n      \"steamid\": 76561198000000001\r\n    }\r\n  ],\r\n"
-            + "  \"periodic_checking\": false,\r\n  \"periodic_checking_interval\": 5,\r\n  \"auto_confirm_market_transactions\": false\r\n}\r\n";
-        var m = SDAManifest.Parse([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(json)]);
+        // Saved by an editor with a BOM and CRLF.
+        var m = SDAManifest.Parse([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(WindowsManifest)]);
         Assert.False(m.Encrypted);
         var entry = Assert.Single(m.Entries);
         Assert.Equal(new SDAManifest.Entry("76561198000000001.maFile", "76561198000000001"), entry);
+    }
+
+    [Fact]
+    public void TestMarkedAndUtf16ManifestsMatchPlainUtf8()
+    {
+        // VaultJson reads these as Foundation does; nothing in this package converts the manifest.
+        var expected = SDAManifest.Parse(Encoding.UTF8.GetBytes(WindowsManifest));
+        Assert.Equal(new SDAManifest(false, [new SDAManifest.Entry("76561198000000001.maFile", "76561198000000001")]), expected);
+        foreach (var (name, bytes) in MarkedEncodings(WindowsManifest))
+        {
+            Assert.True(expected == SDAManifest.Parse(bytes), name);
+        }
+        // A UTF-16 manifest that is only a mark, or has an unpaired surrogate, is a bad manifest, not a crash.
+        foreach (var bad in new byte[][] { [0xFF, 0xFE], [0xFE, 0xFF], [0xFF, 0xFE, (byte)'{', 0x00, 0x00, 0xD8, (byte)'}', 0x00], [0xFF, 0xFE, (byte)'{'] })
+        {
+            Assert.Equal(SDAImportError.BadManifest, Assert.Throws<SDAImportError>(() => SDAManifest.Parse(bad)));
+        }
+    }
+
+    [Fact]
+    public void TestMarkedAndUtf16PlainStoreReadsAsUtf8WithoutMark()
+    {
+        // Swift returns a plain maFile's bytes as they are, mark and UTF-16 included.
+        foreach (var (name, manifestBytes) in MarkedEncodings(WindowsManifest))
+        {
+            foreach (var (maFileName, maFileBytes) in MarkedEncodings(SampleMaFile))
+            {
+                var dir = NewFolder();
+                File.WriteAllBytes(Path.Join(dir, "manifest.json"), manifestBytes);
+                File.WriteAllBytes(Path.Join(dir, "76561198000000001.maFile"), maFileBytes);
+                var store = new SDAStore(dir);
+                Assert.False(store.IsEncrypted);
+                var data = store.MaFileData(store.Manifest.Entries[0], passkey: null);
+                Assert.True(Encoding.UTF8.GetBytes(SampleMaFile).SequenceEqual(data), $"manifest {name}, maFile {maFileName}");
+                Assert.Equal("harbor01", MaFile.Parse(data).AccountName);
+            }
+        }
+    }
+
+    [Fact]
+    public void TestMarkedAndUtf16EncryptedMaFilesDecrypt()
+    {
+        // Swift keeps a mark as U+FEFF, which is not whitespace, so its base64 does not decode: `.corrupt`.
+        var dir = MakeStore(encrypted: true);
+        var file = Path.Join(dir, "76561198000000001.maFile");
+        var base64 = File.ReadAllText(file);
+        var store = new SDAStore(dir);
+        var expected = store.MaFileData(store.Manifest.Entries[0], "hunter2");
+        Assert.True(Encoding.UTF8.GetBytes(SampleMaFile).SequenceEqual(expected));
+        foreach (var text in new[] { base64, base64 + "\r\n" })
+        {
+            foreach (var (name, bytes) in MarkedEncodings(text))
+            {
+                File.WriteAllBytes(file, bytes);
+                Assert.True(expected.SequenceEqual(store.MaFileData(store.Manifest.Entries[0], "hunter2")), name);
+                Assert.True(store.Verify("hunter2"), name);
+                Assert.False(store.Verify("battery staple"), name);
+            }
+        }
+        // A UTF-16 mark in front of bytes that are not UTF-16 leaves them as they are: not UTF-8, so `.corrupt`.
+        File.WriteAllBytes(file, [0xFF, 0xFE, .. Encoding.UTF8.GetBytes(base64), (byte)'\n']);
+        Assert.Equal(SDAImportError.Corrupt("76561198000000001.maFile"), Assert.Throws<SDAImportError>(() => store.MaFileData(store.Manifest.Entries[0], "hunter2")));
     }
 
     [Fact]
@@ -186,18 +260,6 @@ public sealed class SDAImportTests : IDisposable
         File.WriteAllText(file, File.ReadAllText(file) + "\r\n", new UTF8Encoding(false));
         var store = new SDAStore(dir);
         Assert.Equal("harbor01", MaFile.Parse(store.MaFileData(store.Manifest.Entries[0], "hunter2")).AccountName);
-    }
-
-    [Fact]
-    public void TestEncryptedMaFileWithByteOrderMarkIsCorrupt()
-    {
-        // Swift behaviour: U+FEFF is not whitespace, so the base64 text does not decode.
-        var dir = MakeStore(encrypted: true);
-        var file = Path.Join(dir, "76561198000000001.maFile");
-        File.WriteAllText(file, File.ReadAllText(file), new UTF8Encoding(true));
-        var store = new SDAStore(dir);
-        Assert.Equal(SDAImportError.Corrupt("76561198000000001.maFile"), Assert.Throws<SDAImportError>(() => store.MaFileData(store.Manifest.Entries[0], "hunter2")));
-        Assert.False(store.Verify("hunter2"));
     }
 
     [Fact]

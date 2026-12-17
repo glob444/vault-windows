@@ -12,8 +12,11 @@ namespace Vault.Core;
 // same parameters: PBKDF2-HMAC-SHA1 (Rfc2898DeriveBytes.Pbkdf2) and AES-256-CBC with PKCS7 padding.
 //
 // Windows SDA (Jessecar96's, which the mac port copies) writes manifest.json and the maFiles as UTF-8
-// without a byte-order mark; VaultJson also accepts a BOM, UTF-16 and CRLF line breaks in both, as
-// Foundation does. File names are looked up as the manifest spells them; Windows file names are
+// without a byte-order mark, but users edit them in Notepad or rewrite them with PowerShell. manifest.json
+// goes through VaultJson, which accepts a mark, UTF-16 (with or without a mark), UTF-32 and CRLF line
+// breaks, as Foundation does. The maFiles go through AccountImporter.Utf8WithoutByteOrderMark: a
+// deliberate Windows difference from the Swift original, explained at the top of AccountImporter.cs, so
+// that a marked or UTF-16 maFile, plain or encrypted, reads like the same file in plain UTF-8. File names are looked up as the manifest spells them; Windows file names are
 // case-insensitive, as on a default macOS volume.
 
 /// <summary>
@@ -314,14 +317,18 @@ public sealed partial class SDAStore
         // `directory.appendingPathComponent(entry.filename)`: joined, never replaced by a rooted name.
         var url = Path.Join(Directory, entry.Filename);
         if (ReadFile(url) is not { } raw) throw SDAImportError.MissingFile(entry.Filename);
-        if (!Manifest.Encrypted) return raw;
+        // Windows difference (see the top of AccountImporter.cs): a byte-order mark is dropped and UTF-16 becomes
+        // UTF-8, so a plain maFile comes back as UTF-8 without a mark, and an encrypted one's base64 text decodes.
+        var content = AccountImporter.Utf8WithoutByteOrderMark(raw);
+        if (!Manifest.Encrypted) return content.ToArray();
         if (entry.EncryptionIV is not { } ivB64 || entry.EncryptionSalt is not { } saltB64
             || SwiftBase64.Decode(ivB64) is not { } iv || SwiftBase64.Decode(saltB64) is not { } salt)
         {
             throw SDAImportError.NotEncryptedEntry(entry.Filename);
         }
-        // A byte-order mark is kept as U+FEFF and is not whitespace, so such a file is `.corrupt`, as in Swift.
-        if (ModelText.DecodeUtf8(raw) is not { } text || SwiftBase64.Decode(text.TrimmingWhitespaceAndNewlines()) is not { } ciphertext)
+        // Swift keeps a byte-order mark as U+FEFF, which is not whitespace, and so reports such a file as `.corrupt`;
+        // here the mark is already gone. A file that is still not UTF-8 is `.corrupt`, as in Swift.
+        if (ModelText.DecodeUtf8(content) is not { } text || SwiftBase64.Decode(text.TrimmingWhitespaceAndNewlines()) is not { } ciphertext)
         {
             throw SDAImportError.Corrupt(entry.Filename);
         }
