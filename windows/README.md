@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows\scripts\test.ps1 -Li
 | Keychain item `local.vault` / `master-key` | A generic credential with the same name in Windows Credential Manager. |
 | App preferences | `%APPDATA%\Vault\preferences.json` |
 | `~/Vault Accounts` | `%USERPROFILE%\Vault Accounts` |
-| Touch ID or Mac password | Windows Hello, or the Windows account password when Hello is not set up |
+| Touch ID or Mac password | No prompt for now (see below). With prompts switched on: Windows Hello, or the Windows account password when Hello is not set up. |
 | Menu bar icon | System tray icon with the same popover. Its right-click menu has Open Vault and Quit Vault. |
 | Open at login | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 
@@ -52,7 +52,8 @@ Vault registers it for Chrome and Chromium under `HKCU\Software\...\NativeMessag
 
 ## Differences from the Mac app
 
-- Every Windows Hello approval is used for one action only. The Mac reuses a Touch ID approval for 10 seconds after unlock.
+- **No sign-in prompt for now.** Vault is used as a simple tool, so it doesn't ask for Windows Hello or the Windows password. Opening the main window unlocks the vault, and the actions the Mac guards with Touch ID go ahead at once. Reset and restore still ask you to type RESET or RESTORE. The vault key stays in Windows Credential Manager, so anyone who can use your Windows account can open Vault. To bring the prompts back, set `AsksForWindowsHello` to `true` in `src\Vault.App\Services\VaultSecurity.cs` and rebuild.
+- With prompts switched on, each Windows Hello approval is used for one action only. The Mac reuses a Touch ID approval for 10 seconds after unlock.
 - The TF2 helper runs with a low-integrity restricted token in a single-process job. Unlike macOS `sandbox-exec`, this does not limit its outgoing network connections.
 - Windows Credential Manager has no per-app access list, so any program running as your Windows user can read the master key. This is weaker than the Mac Keychain.
 - The store must be on an NTFS drive. Replacing the store is not one atomic step on Windows. If Vault stops in the middle of a save, it repairs the store at the next start.

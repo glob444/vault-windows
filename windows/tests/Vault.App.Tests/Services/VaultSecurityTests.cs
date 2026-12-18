@@ -416,4 +416,31 @@ public sealed class VaultSecurityTests
         }
         finally { VaultSecurity.UserPresence = before; }
     });
+
+    /// <summary>
+    /// Windows addition, at the owner's request: while <see cref="VaultSecurity.AsksForWindowsHello"/> is off,
+    /// unlock and every sensitive action go ahead without any Windows prompt.
+    /// </summary>
+    [Fact]
+    public void TestTheDefaultPromptFollowsTheWindowsHelloSwitch() => AppTest.RunAsync(async () =>
+    {
+        var before = VaultSecurity.UserPresence;
+        try
+        {
+            VaultSecurity.UserPresence = null!; // back to the default, made on first use
+            var prompt = VaultSecurity.UserPresence;
+            bool asks = VaultSecurity.AsksForWindowsHello; // a variable, so the test compiles cleanly either way
+            if (asks)
+            {
+                Assert.IsType<WindowsUserPresence>(prompt);
+                return;
+            }
+            Assert.IsType<NoUserPresence>(prompt);
+            Assert.True(await VaultSecurity.AuthenticateAsync("Export the vault"));
+            Assert.True((await prompt.VerifyAsync("unlock Vault")).IsSuccess);
+            // A request that was already cancelled still ends as cancelled, as with a real prompt.
+            Assert.True((await prompt.VerifyAsync("unlock Vault", cancellationToken: new CancellationToken(canceled: true))).IsCancellation);
+        }
+        finally { VaultSecurity.UserPresence = before; }
+    });
 }

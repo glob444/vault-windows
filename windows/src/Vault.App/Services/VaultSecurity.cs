@@ -23,10 +23,21 @@ public sealed class VaultSecurity : IDisposable
 {
     private static IUserPresence? userPresence;
 
-    /// <summary>The prompt behind <see cref="AuthenticateAsync"/> and unlock: Windows Hello, or the Windows password.</summary>
+    /// <summary>
+    /// Whether Vault asks for Windows Hello (or the Windows password) at unlock and before sensitive actions.
+    /// Off for now, at the owner's request: Vault is used as a simple tool, so it opens and acts without a
+    /// prompt. Set it to true to bring the prompts back; <see cref="WindowsUserPresence"/> is unchanged.
+    /// The vault key stays in Windows Credential Manager either way.
+    /// </summary>
+    public const bool AsksForWindowsHello = false;
+
+    /// <summary>
+    /// The prompt behind <see cref="AuthenticateAsync"/> and unlock: Windows Hello, or the Windows password, or
+    /// none while <see cref="AsksForWindowsHello"/> is off.
+    /// </summary>
     public static IUserPresence UserPresence
     {
-        get => userPresence ??= new WindowsUserPresence();
+        get => userPresence ??= AsksForWindowsHello ? new WindowsUserPresence() : new NoUserPresence();
         set => userPresence = value;
     }
 

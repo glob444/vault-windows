@@ -174,6 +174,22 @@ public sealed class FixedUserPresence : IUserPresence
 }
 
 /// <summary>
+/// No prompt at all: every request is verified at once. What Vault uses while
+/// <see cref="VaultSecurity.AsksForWindowsHello"/> is off. Unlike <see cref="FixedUserPresence"/> it keeps nothing.
+/// </summary>
+public sealed class NoUserPresence : IUserPresence
+{
+    public Task<UserPresenceMethod> GetMethodAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(UserPresenceMethod.WindowsAccount);
+
+    public Task<UserPresenceResult> VerifyAsync(string reason, Window? owner = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        return Task.FromResult(cancellationToken.IsCancellationRequested ? UserPresenceResult.Cancelled : UserPresenceResult.Success);
+    }
+}
+
+/// <summary>
 /// A window that must stay open while a Windows prompt it owns is on the screen (the tray popup, which
 /// otherwise closes as soon as another window becomes active).
 /// </summary>

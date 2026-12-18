@@ -228,7 +228,9 @@ public partial class AccountEditor : VaultView
     public string? KeyProtectionLine => Model.KeyProtection switch
     {
         KeyProtection.UserPresence => "Key guarded by Windows Hello in the Windows Credential Manager",
-        KeyProtection.LoginKeychain => "Key stored in the Windows Credential Manager, Windows Hello gate in app",
+        KeyProtection.LoginKeychain => VaultSecurity.AsksForWindowsHello
+            ? "Key stored in the Windows Credential Manager, Windows Hello gate in app"
+            : "Key stored in the Windows Credential Manager",
         _ => null,
     };
 
