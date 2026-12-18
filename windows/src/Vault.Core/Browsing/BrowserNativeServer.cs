@@ -24,6 +24,9 @@ namespace Vault.Core;
 //   while the first is still pending has nothing to refuse.
 // - Pipes are read on the thread pool; the handler runs on the context captured by the constructor, where
 //   Swift runs it on the main actor.
+// - A Unix socket queues clients in its listen backlog until the server accepts them. A named pipe takes a
+//   client only on an instance that is waiting, so several instances wait at once (Backlog): a burst of
+//   clients does not depend on one accept loop opening instance after instance within the bridge's timeout.
 
 /// <summary>
 /// Private per-launch local pipe. Lock (<see cref="Stop"/>) closes every connection and the pipe itself,
@@ -32,6 +35,8 @@ namespace Vault.Core;
 public sealed class BrowserNativeServer
 {
     internal const int MaximumConnections = 16;
+    /// <summary>How many instances of the pipe wait for clients at the same time.</summary>
+    internal const int Backlog = 4;
     internal const double ConnectionSeconds = 5;
     private const int ReadBytes = 8_192;
 
@@ -76,12 +81,19 @@ public sealed class BrowserNativeServer
         {
             if (session is { } running) return running.Path;
             var name = "vault-native-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-            NamedPipeServerStream first;
-            try { first = Create(name, first: true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw AssistError.Unavailable; }
+            var waiting = new List<NamedPipeServerStream>(Backlog);
+            try
+            {
+                for (var index = 0; index < Backlog; index++) waiting.Add(Create(name, first: index == 0));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                foreach (var pipe in waiting) pipe.Dispose();
+                throw AssistError.Unavailable;
+            }
             started = new Session(name);
             session = started;
-            _ = AcceptAsync(started, first);
+            foreach (var pipe in waiting) _ = AcceptAsync(started, pipe);
         }
         return started.Path;
     }
@@ -115,8 +127,9 @@ public sealed class BrowserNativeServer
     }
 
     /// <summary>
-    /// One instance of the pipe always waits for the next client. When a client arrives, the instance that
-    /// follows is opened before the client is served, so the pipe's name never disappears while Vault is unlocked.
+    /// One of the <see cref="Backlog"/> loops, each keeping one instance of the pipe waiting for the next client.
+    /// When a client arrives, the instance that follows is opened before the client is served, so the pipe's name
+    /// never disappears while Vault is unlocked.
     /// </summary>
     private async Task AcceptAsync(Session current, NamedPipeServerStream listening)
     {
@@ -137,6 +150,7 @@ public sealed class BrowserNativeServer
             catch (ObjectDisposedException) { }
             // A client that connected and left before Vault looked. The instance is spent; the pipe is fine.
             catch (IOException) { }
+            current.Unlisten(listening);
             if (current.Stopping.IsCancellationRequested)
             {
                 listening.Dispose();
@@ -212,7 +226,7 @@ public sealed class BrowserNativeServer
     {
         private readonly Lock gate = new();
         private readonly HashSet<Connection> connections = [];
-        private NamedPipeServerStream? listening;
+        private readonly HashSet<NamedPipeServerStream> listening = [];
         private bool closed;
 
         public string Name { get; } = name;
@@ -224,15 +238,21 @@ public sealed class BrowserNativeServer
             get { lock (gate) return connections.Count; }
         }
 
-        /// <summary>Notes the instance that waits for the next client, so <see cref="Close"/> can close it. False when the server has stopped.</summary>
+        /// <summary>Notes an instance that waits for the next client, so <see cref="Close"/> can close it. False when the server has stopped.</summary>
         public bool Listen(NamedPipeServerStream pipe)
         {
             lock (gate)
             {
                 if (closed) return false;
-                listening = pipe;
+                _ = listening.Add(pipe);
                 return true;
             }
+        }
+
+        /// <summary>The instance stopped waiting: a client arrived, or it failed.</summary>
+        public void Unlisten(NamedPipeServerStream pipe)
+        {
+            lock (gate) _ = listening.Remove(pipe);
         }
 
         /// <summary>Registers the connection, or returns null when the server stopped or already serves <paramref name="limit"/> connections.</summary>
@@ -265,19 +285,19 @@ public sealed class BrowserNativeServer
         public void Close()
         {
             Connection[] open;
-            NamedPipeServerStream? waiting;
+            NamedPipeServerStream[] waiting;
             lock (gate)
             {
                 if (closed) return;
                 closed = true;
                 open = [.. connections];
-                waiting = listening;
-                listening = null;
+                waiting = [.. listening];
+                listening.Clear();
             }
             Stopping.Cancel();
             // Closed here, not when their readers notice the cancellation: once Vault is locked the pipe's name
             // is gone and nothing more is answered. Each reader then removes its own connection.
-            waiting?.Dispose();
+            foreach (var pipe in waiting) pipe.Dispose();
             foreach (var connection in open) connection.Pipe.Dispose();
         }
     }
