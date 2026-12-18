@@ -1,0 +1,37 @@
+<v:VaultView x:Class="Vault.App.Views.SidebarEntry"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- Button(action:) { HStack(spacing: 8) { tile; title; Spacer(minLength: 4); count }.padding(.horizontal, 8).frame(height: quiet ? 26 : 28)
+       .background(RoundedRectangle(cornerRadius: 6).fill(locked ? clear : selected ? selection : hovering ? hover : clear)) }
+       .buttonStyle(.plain).disabled(locked).opacity(locked ? 0.45 : 1) -->
+  <Button x:Name="EntryButton" Style="{x:Static v:ShellStyles.RowButton}" ui:Ui.CornerRadius="6" Height="{Binding RowHeight}" Click="EntryClicked"
+          IsEnabled="{Binding Model.Unlocked}" Opacity="{Binding EntryOpacity}" ui:Ui.IsSelected="{Binding ShowsSelected}"
+          AutomationProperties.Name="{Binding AccessibilityName}">
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <!-- SidebarSymbolTile: an SF Symbol on an 18 pt rounded tile, matching GroupTile's size and corner. -->
+      <Border x:Name="SymbolTile" Width="18" Height="18" CornerRadius="4.68" Background="{Binding SymbolFill}" VerticalAlignment="Center"
+              Visibility="{Binding ShowsSymbolTile, Converter={x:Static ui:Converters.Visible}}">
+        <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="9.9" FontWeight="SemiBold" Foreground="{Binding SymbolTint}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <!-- GroupTile(group:, size: 18, dimmed: locked) -->
+      <ui:GroupTile x:Name="GroupTile" Size="18" Letter="{Binding TileLetter}" Fill="{Binding TileFill}" Logo="{Binding TileLogo}"
+                    IsDimmed="{Binding Locked}" VerticalAlignment="Center"
+                    Visibility="{Binding ShowsSymbolTile, Converter={x:Static ui:Converters.Collapsed}}" />
+      <!-- .lineLimit(1).minimumScaleFactor(0.85).truncationMode(.tail); 8 after the tile, 8 and the Spacer(minLength: 4) before the count -->
+      <ui:TrimmedText x:Name="TitleText" Grid.Column="1" Text="{Binding Title}" MinimumScaleFactor="0.85" FontSize="{Binding TitleSize}"
+                      FontWeight="{Binding TitleWeight}" VerticalAlignment="Center" Margin="8,0,12,0" />
+      <!-- if !locked { Text("\(count)").font(.ui(11, .medium)).monospacedDigit().foregroundStyle(.tertiary).fixedSize() } -->
+      <TextBlock x:Name="CountText" Grid.Column="2" Style="{StaticResource Ui11Medium}" Text="{Binding Count}" Typography.NumeralAlignment="Tabular"
+                 Foreground="{DynamicResource LabelTertiaryBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="8,0,0,0"
+                 Visibility="{Binding Locked, Converter={x:Static ui:Converters.Collapsed}}" />
+    </Grid>
+  </Button>
+</v:VaultView>

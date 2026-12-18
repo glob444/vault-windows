@@ -161,6 +161,92 @@ public sealed class ViewHarnessTests
     });
 
     [Fact]
+    public void AViewIsSavedAsAPictureOnTheWindowBackgroundInBothPalettes() => AppTest.Run(() =>
+    {
+        const string folder = "app-shell-harness-test";
+        var paths = new List<string>();
+        try
+        {
+            ViewHarness.RunInLightAndDark(() => new Border { Padding = new Thickness(12), Child = new ProbeView { Store = Store() } }, null, host =>
+            {
+                var path = host.SavePng(folder, "probe");
+                paths.Add(path);
+                Assert.Equal(System.IO.Path.Combine(ViewHarness.PictureFolder(folder), AppTheme.IsDark ? "probe-dark.png" : "probe-light.png"), path);
+                var picture = new System.Windows.Media.Imaging.BitmapImage();
+                picture.BeginInit();
+                picture.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                picture.UriSource = new Uri(path);
+                picture.EndInit();
+                var content = (FrameworkElement)host.Window.Content;
+                Assert.Equal((int)Math.Ceiling(content.ActualWidth), picture.PixelWidth);
+                Assert.Equal((int)Math.Ceiling(content.ActualHeight), picture.PixelHeight);
+                // The corner is in the padding, where the view draws nothing: the window background shows.
+                var corner = new byte[4];
+                picture.CopyPixels(new Int32Rect(1, 1, 1, 1), corner, 4, 0);
+                var background = ((System.Windows.Media.SolidColorBrush)host.Window.Background).Color;
+                Assert.Equal((background.B, background.G, background.R, (byte)255), (corner[0], corner[1], corner[2], corner[3]));
+
+                // One element alone, at twice the pixels, although it does not sit at the window's origin.
+                var button = host.Find<Button>("AddButton");
+                var detail = host.SavePng(folder, "probe-button", button, scale: 2);
+                paths.Add(detail);
+                var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(new Uri(detail),
+                    System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                Assert.Equal((int)Math.Ceiling(button.ActualWidth * 2), decoder.Frames[0].PixelWidth);
+                Assert.Empty(host.OpenWindows());
+            });
+            Assert.Equal(4, paths.Distinct().Count());
+            _ = Assert.Throws<ArgumentException>(() => ViewHarness.PictureFolder(@"a\b"));
+        }
+        finally
+        {
+            var directory = ViewHarness.PictureFolder(folder);
+            if (System.IO.Directory.Exists(directory)) System.IO.Directory.Delete(directory, recursive: true);
+        }
+    });
+
+    [Fact]
+    public void AnElementWithAMarginOrInsideAnotherIsDrawnWholeFromItsOwnCorner() => AppTest.Run(() =>
+    {
+        // Red with a blue stripe of 6 at its right edge and a green one of 6 at its bottom edge, pushed away from
+        // its parent's corner by a margin, inside a panel that is itself pushed away.
+        var red = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(200, 0, 0));
+        var blue = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 0, 200));
+        var green = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 200, 0));
+        var probe = new Grid { Width = 120, Height = 60, Margin = new Thickness(24, 16, 8, 4), Background = red, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _ = probe.Children.Add(new Border { Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Background = blue });
+        _ = probe.Children.Add(new Border { Height = 6, VerticalAlignment = VerticalAlignment.Bottom, Background = green, Margin = new Thickness(0, 0, 6, 0) });
+        var outer = new Grid { Margin = new Thickness(30, 20, 0, 0), Width = 200, Height = 120 };
+        _ = outer.Children.Add(probe);
+        ViewHarness.Run(() => new Border { Child = outer }, null, host =>
+        {
+            foreach (var scale in (double[])[1, 2])
+            {
+                var picture = ViewHarness.Picture(probe, scale);
+                Assert.Equal(((int)(120 * scale), (int)(60 * scale)), (picture.PixelWidth, picture.PixelHeight));
+                Assert.Equal((200, 0, 0), Pixel(picture, 1, 1));
+                Assert.Equal((200, 0, 0), Pixel(picture, (int)(110 * scale), (int)(50 * scale)));
+                Assert.Equal((0, 0, 200), Pixel(picture, picture.PixelWidth - 2, 2));
+                Assert.Equal((0, 0, 200), Pixel(picture, picture.PixelWidth - 2, picture.PixelHeight - 2));
+                Assert.Equal((0, 200, 0), Pixel(picture, 2, picture.PixelHeight - 2));
+            }
+            // The panel around it, margins and all: the probe is where its margin puts it.
+            var whole = ViewHarness.Picture(outer, 1);
+            Assert.Equal((200, 120), (whole.PixelWidth, whole.PixelHeight));
+            Assert.Equal((200, 0, 0), Pixel(whole, 25, 17));
+            Assert.Equal((0, 0, 200), Pixel(whole, 24 + 118, 17));
+            Assert.NotEqual((200, 0, 0), Pixel(whole, 22, 14));
+        });
+
+        static (int R, int G, int B) Pixel(System.Windows.Media.Imaging.BitmapSource picture, int x, int y)
+        {
+            var pixel = new byte[4];
+            picture.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            return (pixel[2], pixel[1], pixel[0]);
+        }
+    });
+
+    [Fact]
     public void TheHarnessPutsTheModelInScopeThroughARealAppWindow() => AppTest.Run(() =>
     {
         using var vault = new TestVault(new VaultDocument { Accounts = [TestVault.Account("Main")] });

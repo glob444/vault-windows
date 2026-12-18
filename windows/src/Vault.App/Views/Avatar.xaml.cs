@@ -1,11 +1,10 @@
 using System.Windows;
+using System.Windows.Media;
 using Vault.Core;
 
 namespace Vault.App.Views;
 
-// Stub of `struct Avatar: View` in Sources/VaultApp/Views.swift. The class name, base class, constructor and
-// parameters are final. To port: add Avatar.xaml (x:Class="Vault.App.Views.Avatar"), call
-// InitializeComponent() at the end of the constructor, and remove this comment.
+// Port of `struct Avatar: View` in Sources/VaultApp/Views.swift.
 
 /// <summary>The round initials tile of an account.</summary>
 public partial class Avatar : VaultView
@@ -15,6 +14,7 @@ public partial class Avatar : VaultView
 
     public Avatar()
     {
+        InitializeComponent();
     }
 
     public Account? Account
@@ -28,4 +28,11 @@ public partial class Avatar : VaultView
         get => (double)GetValue(SizeProperty);
         set => SetValue(SizeProperty, value);
     }
+
+    public string Initials => Account?.Initials ?? "";
+
+    public bool IsArchived => Account?.Archived == true;
+
+    /// <summary>Swift: <c>model.group(for: account).map { Color(hex: $0.colorHex) }</c>; null is the tile's gray (systemGray 70 %).</summary>
+    public Brush? Fill => Account is { } account && Model.GroupFor(account) is { } group ? GroupBrushes.For(group.ColorHex) : null;
 }

@@ -13,14 +13,19 @@ namespace Vault.App.Views;
 public abstract class VaultView : AppView
 {
     private VaultModel? model;
+    private VaultModel? leaving;
 
     protected VaultView()
     {
         Observe(() => model);
     }
 
-    /// <summary>The app's model. Throws when the view is used outside a <see cref="VaultScope"/>.</summary>
-    public VaultModel Model => model ?? throw new InvalidOperationException(
+    /// <summary>
+    /// The app's model. Throws when the view is used outside a <see cref="VaultScope"/>. A view that was taken out
+    /// of its window has left the scope by the time WPF tells it so; <see cref="AppView.OnDisappear"/> still
+    /// reads the model it had, as <c>.onDisappear</c> does in SwiftUI.
+    /// </summary>
+    public VaultModel Model => model ?? (IsDisappearing ? leaving : null) ?? throw new InvalidOperationException(
         $"{GetType().Name} has no VaultModel in scope. Its window root needs VaultScope.Set(root, model); " +
         "a sheet or popover must be presented with PresentSheet or ShowPopover.");
 
@@ -35,9 +40,13 @@ public abstract class VaultView : AppView
         if (e.Property != VaultScope.ModelProperty) return;
         var next = (VaultModel?)e.NewValue;
         if (ReferenceEquals(model, next)) return;
+        // Kept for OnDisappear only, and only when the view is on screen now (its Unloaded is still to come).
+        leaving = next is null && IsLoaded ? model : null;
         model = next;
         ReadinessChanged();
     }
+
+    private protected override void Disappeared() => leaving = null;
 
     /// <summary>The window this view is in (the owner of alerts, file dialogs and toasts).</summary>
     protected Window? OwnerWindow => Window.GetWindow(this);

@@ -3,9 +3,7 @@ using Vault.Core;
 
 namespace Vault.App.Views;
 
-// Stub of `struct AccountGuardPanel: View` in Sources/VaultApp/SteamGuardClock.swift. The class name, base class, constructor and
-// parameters are final. To port: add AccountGuardPanel.xaml (x:Class="Vault.App.Views.AccountGuardPanel"), call
-// InitializeComponent() at the end of the constructor, and remove this comment.
+// Port of `struct AccountGuardPanel: View` in Sources/VaultApp/SteamGuardClock.swift.
 
 /// <summary>The large Guard code panel of the account details. Observes the Guard clock.</summary>
 public partial class AccountGuardPanel : VaultView
@@ -14,6 +12,9 @@ public partial class AccountGuardPanel : VaultView
 
     public AccountGuardPanel()
     {
+        InitializeComponent();
+        // Swift: @ObservedObject var clock.
+        Observe(() => Model.GuardClock);
     }
 
     public Account? Account
@@ -21,4 +22,9 @@ public partial class AccountGuardPanel : VaultView
         get => (Account?)GetValue(AccountProperty);
         set => SetValue(AccountProperty, value);
     }
+
+    /// <summary>Swift: <c>clock.code(for: account) ?? "—"</c>.</summary>
+    public string Code => (Account is { } account ? Model.GuardClock.Code(account) : null) ?? "—";
+
+    public int SecondsRemaining => Model.GuardClock.SecondsRemaining;
 }

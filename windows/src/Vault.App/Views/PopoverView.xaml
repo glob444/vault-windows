@@ -1,0 +1,20 @@
+<v:VaultView x:Class="Vault.App.Views.PopoverView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             Width="320" Height="460"
+             AllowDrop="True" DragOver="FilesDraggedOver" Drop="FilesDropped">
+  <!-- VStack(spacing: 0) { AccountList | LockedView; Divider(); FooterBar(showOpen: true) }
+       .frame(width: Metrics.popoverSize.width, height: Metrics.popoverSize.height).font(.ui(13))
+       The transparent background makes the whole panel take a dropped file. -->
+  <Grid Background="Transparent" TextElement.FontSize="13">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <ContentControl x:Name="ListHost" Focusable="False" IsTabStop="False" />
+    <Separator Grid.Row="1" />
+    <v:FooterBar x:Name="Footer" Grid.Row="2" ShowOpen="True" />
+  </Grid>
+</v:VaultView>

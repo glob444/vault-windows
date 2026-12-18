@@ -1,0 +1,75 @@
+<v:VaultView x:Class="Vault.App.Views.AccountSectionHeader"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- The header's slot, 30 high: opaque when pinned (.background(pinned ? windowBackgroundColor : .clear)), drag source
+       and drop target (SidebarReorderable(item: group, target: .section(section), key: section.id, height: 30)). -->
+  <Border x:Name="Slot" ui:DragReorder.DragItem="{Binding ReorderItem}" ui:DragReorder.DropKey="{Binding ReorderKey}"
+          ui:DragReorder.DropTarget="{Binding Section}">
+    <Border.Style>
+      <Style TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Pinned}" Value="True">
+            <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </Border.Style>
+    <!-- .padding(.horizontal, 8).frame(height: 26).background(RowHighlight(…, radius: 6)).padding(.horizontal, 6).padding(.vertical, 2).
+         A plain button look rather than a kit row: the fill has three sources (drop, hover, none). -->
+    <Button x:Name="HeaderButton" Height="26" Margin="6,2" Click="HeaderClicked" ContextMenuOpening="HeaderMenuOpening"
+            AutomationProperties.Name="{Binding AccessibilityName}" AutomationProperties.ItemStatus="{Binding AccessibilityValue}">
+      <Button.ContextMenu>
+        <!-- Filled each time it opens (HeaderMenuOpening). -->
+        <ContextMenu x:Name="HeaderMenu" />
+      </Button.ContextMenu>
+      <Button.Style>
+        <Style TargetType="Button" BasedOn="{x:Static v:ShellStyles.RowButton}">
+          <Setter Property="ui:Ui.CornerRadius" Value="6" />
+          <Style.Triggers>
+            <!-- hovering && !model.isSearching ? Palette.hover : .clear -->
+            <DataTrigger Binding="{Binding Model.IsSearching}" Value="True">
+              <Setter Property="Background" Value="Transparent" />
+              <Setter Property="BorderBrush" Value="Transparent" />
+            </DataTrigger>
+            <!-- dropInto ? Color.accentColor.opacity(0.2) -->
+            <DataTrigger Binding="{Binding (ui:DragReorder.IsDropInto), ElementName=Slot}" Value="True">
+              <Setter Property="Background" Value="{DynamicResource AccentSoftStrongBrush}" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Button.Style>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" MinWidth="20" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <!-- chevron.right 9 bold tertiary, 10 wide, turned 90° while expanded, invisible while searching -->
+        <Grid Width="10" VerticalAlignment="Center" Opacity="{Binding ChevronOpacity}">
+          <ui:SymbolIcon x:Name="Chevron" Symbol="chevron.right" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource LabelTertiaryBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"
+                         ui:Motion.Rotation="{Binding ChevronRotation}" />
+        </Grid>
+        <ui:GroupTile x:Name="Tile" Grid.Column="1" Size="16" Margin="7,0,7,0" VerticalAlignment="Center"
+                      Letter="{Binding Letter}" Fill="{Binding GroupFill}" Logo="{Binding GroupLogo}" />
+        <TextBlock x:Name="TitleText" Grid.Column="2" Style="{StaticResource Ui11_5Semibold}" Text="{Binding Section.Title}"
+                   Foreground="{DynamicResource LabelSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                   VerticalAlignment="Center" Margin="0,0,20,0" />
+        <!-- HStack(spacing: 7) around Spacer(minLength: 6): the title ends at least 7 + 6 + 7 before what follows it. -->
+        <!-- if pending > 0 { AmberBadge(count: pending) }: the confirmations waiting in a folded group -->
+        <!-- The number is a TextBlock, not the Content: a bound Content is replaced (and its text rebuilt) on every refresh. -->
+        <ContentControl x:Name="PendingBadge" Grid.Column="3" Style="{StaticResource AmberBadge}" Margin="0,0,7,0"
+                        Visibility="{Binding Pending, Converter={x:Static ui:Converters.VisibleIfPositive}}">
+          <TextBlock x:Name="PendingBadgeText" Text="{Binding Pending}" TextWrapping="NoWrap" />
+        </ContentControl>
+        <TextBlock x:Name="CountText" Grid.Column="4" Style="{StaticResource Ui11Medium}" Text="{Binding Count}" Typography.NumeralAlignment="Tabular"
+                   Foreground="{DynamicResource LabelTertiaryBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+      </Grid>
+    </Button>
+  </Border>
+</v:VaultView>

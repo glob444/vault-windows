@@ -1,11 +1,10 @@
 using System.Windows;
+using System.Windows.Controls;
 using Vault.Core;
 
 namespace Vault.App.Views;
 
-// Stub of `struct AccountRowGuard: View` in Sources/VaultApp/SteamGuardClock.swift. The class name, base class, constructor and
-// parameters are final. To port: add AccountRowGuard.xaml (x:Class="Vault.App.Views.AccountRowGuard"), call
-// InitializeComponent() at the end of the constructor, and remove this comment.
+// Port of `struct AccountRowGuard: View` in Sources/VaultApp/SteamGuardClock.swift.
 
 /// <summary>The Guard code and countdown ring of an account row. Observes the Guard clock (<c>Model.GuardClock</c>), so only it refreshes every second.</summary>
 public partial class AccountRowGuard : VaultView
@@ -16,6 +15,9 @@ public partial class AccountRowGuard : VaultView
 
     public AccountRowGuard()
     {
+        InitializeComponent();
+        // Swift: @ObservedObject var clock.
+        Observe(() => Model.GuardClock);
     }
 
     public Account? Account
@@ -35,4 +37,25 @@ public partial class AccountRowGuard : VaultView
         get => (bool)GetValue(HideCodeProperty);
         set => SetValue(HideCodeProperty, value);
     }
+
+    public bool HasGuard => Account?.HasGuard == true;
+
+    /// <summary>Swift: <c>clock.code(for: account)</c>.</summary>
+    public string Code => Account is { } account ? Model.GuardClock.Code(account) ?? "" : "";
+
+    public int SecondsRemaining => Model.GuardClock.SecondsRemaining;
+
+    /// <summary>Swift: <c>if hideCode &amp;&amp; account.hasGuard</c>.</summary>
+    public bool ShowsHiddenCode => HideCode && HasGuard;
+
+    /// <summary>Swift: <c>else if let code = clock.code(for: account)</c>.</summary>
+    public bool ShowsCode => !ShowsHiddenCode && Account is { } account && Model.GuardClock.Code(account) is not null;
+
+    public bool ShowsNoGuard => !ShowsHiddenCode && !ShowsCode;
+
+    /// <summary>Swift: <c>.opacity(copied ? 0 : 1)</c>.</summary>
+    public double CodeOpacity => Copied ? 0 : 1;
+
+    /// <summary>Centers the "Copied" label on the code's middle line: the Canvas that carries it has no height.</summary>
+    private void CopiedLabelSizeChanged(object sender, SizeChangedEventArgs e) => Canvas.SetTop(CopiedLabel, -e.NewSize.Height / 2);
 }

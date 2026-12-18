@@ -88,6 +88,8 @@ public sealed class VaultViewTests
         var quits = 0;
         var windows = new AppWindows(vault.Model, () => quits++)
         {
+            // The frame of the main window is remembered here, not in the preferences other tests share.
+            Defaults = new UserDefaults(),
             ContentFactory = (id, value) =>
             {
                 made.Add((id, value));

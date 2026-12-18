@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace Vault.App.Views;
@@ -24,8 +25,10 @@ public abstract class AppView : UserControl, INotifyPropertyChanged
     private readonly List<Watcher> watchers = [];
     private readonly List<Observation> observations = [];
     private readonly List<VaultTask> tasks = [];
+    private readonly List<Shortcut> shortcuts = [];
     private bool unloaded;
     private bool appeared;
+    private bool disappearing;
     private bool refreshQueued;
 
     protected AppView()
@@ -140,6 +143,20 @@ public abstract class AppView : UserControl, INotifyPropertyChanged
         OnChange(value, (_, _) => action(), initial);
     }
 
+    /// <summary>
+    /// <c>.keyboardShortcut("d", modifiers: [.command, .option])</c> on a button of this view: while the view is
+    /// on screen and enabled, the key runs <paramref name="action"/> from anywhere in the view's window
+    /// (not while the window shows a sheet, which takes its input). <paramref name="isEnabled"/> is the
+    /// button's <c>.disabled</c> state. Call it in the constructor. ⌘ is Ctrl; ⌥⌘ is Ctrl+Shift.
+    /// </summary>
+    protected void KeyboardShortcut(Key key, ModifierKeys modifiers, Action action, Func<bool>? isEnabled = null)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        var shortcut = new Shortcut(this, key, modifiers, action, isEnabled);
+        shortcuts.Add(shortcut);
+        if (IsLoaded) shortcut.Attach();
+    }
+
     // MARK: Lifetime
 
     /// <summary><c>.onAppear</c>: the view came on screen. Its parameters are set and it has been refreshed once.</summary>
@@ -177,6 +194,7 @@ public abstract class AppView : UserControl, INotifyPropertyChanged
     {
         unloaded = false;
         foreach (var watcher in watchers) watcher.Reset();
+        foreach (var shortcut in shortcuts) shortcut.Attach();
         ApplyDataContext();
         if (IsReady)
         {
@@ -194,9 +212,27 @@ public abstract class AppView : UserControl, INotifyPropertyChanged
         foreach (var observation in observations) observation.Stop();
         foreach (var task in tasks) task.Cancel();
         tasks.Clear();
+        foreach (var shortcut in shortcuts) shortcut.Detach();
         if (!appeared) return;
         appeared = false;
-        OnDisappear();
+        disappearing = true;
+        try
+        {
+            OnDisappear();
+        }
+        finally
+        {
+            disappearing = false;
+            Disappeared();
+        }
+    }
+
+    /// <summary>True while <see cref="OnDisappear"/> runs.</summary>
+    private protected bool IsDisappearing => disappearing;
+
+    /// <summary>Runs after <see cref="OnDisappear"/>, also when it threw.</summary>
+    private protected virtual void Disappeared()
+    {
     }
 
     // MARK: Refresh
@@ -265,6 +301,43 @@ public abstract class AppView : UserControl, INotifyPropertyChanged
         {
             if (current is not null) WeakEventManager<ModelObject, EventArgs>.RemoveHandler(current, nameof(ModelObject.Changed), view.ObservedChanged);
             current = null;
+        }
+    }
+
+    /// <summary>A key binding on the view's window, there exactly while the view is loaded.</summary>
+    private sealed class Shortcut(AppView view, Key key, ModifierKeys modifiers, Action action, Func<bool>? isEnabled) : ICommand
+    {
+        private Window? window;
+        private KeyBinding? binding;
+
+        // The window asks CanExecute whenever the key is pressed, so nothing needs to announce a change.
+        event EventHandler? ICommand.CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public void Attach()
+        {
+            Detach();
+            if (Window.GetWindow(view) is not { } owner) return;
+            window = owner;
+            binding = new KeyBinding(this, key, modifiers);
+            _ = owner.InputBindings.Add(binding);
+        }
+
+        public void Detach()
+        {
+            if (window is not null && binding is not null) window.InputBindings.Remove(binding);
+            window = null;
+            binding = null;
+        }
+
+        public bool CanExecute(object? parameter) => view.IsLive && view.IsEnabled && view.IsVisible && isEnabled?.Invoke() != false;
+
+        public void Execute(object? parameter)
+        {
+            if (CanExecute(parameter)) action();
         }
     }
 

@@ -1,0 +1,55 @@
+<v:VaultView x:Class="Vault.App.Views.FooterBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- HStack(spacing: 2) { confirmations; [Open Vault]; Spacer(minLength: 4); [status; Spacer(minLength: 4)]; HStack(spacing: 0) { … } }
+       .buttonStyle(FooterLinkButtonStyle()).font(.ui(12)).padding(.horizontal, 6).frame(height: 40) -->
+  <Grid Height="40" Margin="6,0" TextElement.FontSize="12">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="*" MinWidth="8" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Opens the existing window for the selected account. It only reads a count that is already known. -->
+    <Button x:Name="ConfirmationsButton" Style="{StaticResource FooterLinkButton}" Click="ConfirmationsClicked"
+            IsEnabled="{Binding CanOpenConfirmations}" ui:Ui.Help="{Binding ConfirmationsHelp}"
+            AutomationProperties.Name="{Binding ConfirmationsName}">
+      <StackPanel Orientation="Horizontal">
+        <ui:SymbolIcon Symbol="checkmark.shield" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,5,0" />
+        <TextBlock Text="Confirmations" TextWrapping="NoWrap" VerticalAlignment="Center" />
+        <!-- The number is a TextBlock, not the Content: a bound Content is replaced (and its text rebuilt) on every refresh. -->
+        <ContentControl x:Name="PendingCountBadge" Style="{StaticResource AmberBadge}" Margin="5,0,0,0"
+                        Visibility="{Binding PendingCount, Converter={x:Static ui:Converters.VisibleIfPositive}}">
+          <TextBlock x:Name="PendingCountText" Text="{Binding PendingCount}" TextWrapping="NoWrap" />
+        </ContentControl>
+      </StackPanel>
+    </Button>
+
+    <Button x:Name="OpenVaultButton" Grid.Column="1" Style="{StaticResource FooterLinkButton}" Content="Open Vault" Click="OpenVaultClicked"
+            Margin="2,0,0,0" Visibility="{Binding ShowOpen, Converter={x:Static ui:Converters.Visible}}" />
+
+    <!-- if !showOpen, let s = model.statusMessage: one line, cut at the end. A Spacer(minLength: 4) on each side of it
+         (and the HStack's 2 around each): the text sits in the middle of the room between the buttons. -->
+    <TextBlock x:Name="StatusText" Grid.Column="2" Style="{StaticResource Ui10}" Text="{Binding Model.StatusMessage}"
+               Foreground="{DynamicResource LabelSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+               VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,0,8,0"
+               Visibility="{Binding ShowsStatus, Converter={x:Static ui:Converters.Visible}}" />
+
+    <StackPanel Grid.Column="3" Orientation="Horizontal">
+      <!-- The toolbar toggle can be far from the pointer, so the compact window always keeps a visible way back to the sidebar. -->
+      <Button x:Name="ExpandButton" Style="{StaticResource FooterLinkButton}" ui:Ui.Icon="sidebar.left" FontSize="13" Click="ExpandClicked"
+              AutomationProperties.Name="Expanded view" ui:Ui.Help="Show sidebar and details (Ctrl+Shift+D)"
+              Visibility="{Binding ShowOpen, Converter={x:Static ui:Converters.Collapsed}}" />
+      <Button x:Name="SettingsButton" Style="{StaticResource FooterLinkButton}" ui:Ui.Icon="gearshape" FontSize="13" Click="SettingsClicked"
+              AutomationProperties.Name="Settings" ui:Ui.Help="Settings" />
+      <Button x:Name="LockButton" Style="{StaticResource FooterLinkButton}" ui:Ui.Icon="{Binding LockSymbol}" FontSize="13" Click="LockClicked"
+              AutomationProperties.Name="{Binding LockTitle}" ui:Ui.Help="{Binding LockTitle}" />
+      <Button x:Name="QuitButton" Style="{StaticResource FooterLinkButton}" Content="Quit" Click="QuitClicked"
+              AutomationProperties.Name="Quit Vault" ui:Ui.Help="Quit Vault"
+              Visibility="{Binding ShowOpen, Converter={x:Static ui:Converters.Visible}}" />
+    </StackPanel>
+  </Grid>
+</v:VaultView>

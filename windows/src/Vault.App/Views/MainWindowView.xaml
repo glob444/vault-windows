@@ -1,0 +1,95 @@
+<v:VaultView x:Class="Vault.App.Views.MainWindowView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design"
+             AllowDrop="True" DragOver="FilesDraggedOver" Drop="FilesDropped">
+  <!-- .font(.ui(13)); the window background shows where the panes do not reach while the frame animates. -->
+  <Grid Background="{DynamicResource WindowBackgroundBrush}" TextElement.FontSize="13">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- .toolbar { … }: a Mac window carries these items in its title bar. A Windows title bar holds no controls, so they
+         sit in a row of their own under it. The row stretches with the window, as the title bar does. -->
+    <Border x:Name="Toolbar" Height="38" Padding="8,0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SeparatorBrush}">
+      <Grid>
+        <!-- ToolbarItem(placement: .navigation) -->
+        <Button x:Name="ToggleDetailsButton" Style="{StaticResource ToolbarButton}" ui:Ui.Icon="sidebar.left" Click="ToggleDetailsClicked"
+                HorizontalAlignment="Left" VerticalAlignment="Center"
+                ui:Ui.Help="{Binding ToggleHelp}" AutomationProperties.Name="{Binding ToggleName}" />
+
+        <!-- ToolbarItem(placement: .primaryAction) -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <!-- Label(…, systemImage: "externaldrive").labelStyle(.titleAndIcon) -->
+          <Button x:Name="ExportButton" Style="{StaticResource ToolbarButton}" ui:Ui.Icon="externaldrive" Click="ExportClicked"
+                  IsEnabled="{Binding CanExport}" ui:Ui.Help="Copy account information to a drive or folder"
+                  Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}">
+            <TextBlock x:Name="ExportLabelText" Text="{Binding ExportLabel}" TextWrapping="NoWrap" />
+          </Button>
+          <!-- Menu { actionItems } label: { Image(systemName: "plus") }.disabled(!model.unlocked) -->
+          <ui:MenuButton x:Name="AddButton" Style="{StaticResource ToolbarMenuButton}" ui:Ui.Icon="plus" Margin="4,0,0,0"
+                         IsEnabled="{Binding Model.Unlocked}" AutomationProperties.Name="Add"
+                         Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}">
+            <ui:MenuButton.Menu>
+              <!-- Filled in code (FillMenus): actionItems. -->
+              <ContextMenu x:Name="AddMenu" />
+            </ui:MenuButton.Menu>
+          </ui:MenuButton>
+          <!-- The narrow window fits one toolbar item, so everything goes in one menu. -->
+          <ui:MenuButton x:Name="MoreButton" Style="{StaticResource ToolbarMenuButton}" ui:Ui.Icon="ellipsis.circle"
+                         IsEnabled="{Binding Model.Unlocked}" AutomationProperties.Name="More"
+                         Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Collapsed}}">
+            <ui:MenuButton.Menu>
+              <!-- Filled in code (FillMenus): Export; Divider; actionItems. -->
+              <ContextMenu x:Name="MoreMenu" />
+            </ui:MenuButton.Menu>
+          </ui:MenuButton>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- .clipped(): while the window frame animates between modes, the panes keep their old width, pinned to the top-left. -->
+    <Grid x:Name="ContentArea" Grid.Row="1" ClipToBounds="True">
+      <!-- HStack(spacing: 0) { [SidebarView; Divider]; list column; [Divider; details] } -->
+      <Grid x:Name="Panes">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- SidebarView().frame(width: Metrics.sidebarWidth).frame(maxHeight: .infinity) -->
+        <ContentControl x:Name="SidebarHost" Width="190" Focusable="False" IsTabStop="False"
+                        Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}" />
+        <Separator Grid.Column="1" Style="{StaticResource VerticalDivider}"
+                   Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}" />
+
+        <!-- VStack(spacing: 0) { LockedView | CustomerList | AccountList; [Divider; FooterBar] }.frame(width: Metrics.listWidth) -->
+        <Grid x:Name="ListColumn" Grid.Column="2" Width="300">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <ContentControl x:Name="ListHost" Focusable="False" IsTabStop="False" />
+          <!-- Expanded mode keeps settings, lock and status in the sidebar instead. -->
+          <Separator Grid.Row="1" Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Collapsed}}" />
+          <ContentControl x:Name="FooterHost" Grid.Row="2" Focusable="False" IsTabStop="False"
+                          Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Collapsed}}" />
+        </Grid>
+
+        <Separator Grid.Column="3" Style="{StaticResource VerticalDivider}"
+                   Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}" />
+        <!-- .frame(minWidth: Metrics.detailsWidth, maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .controlBackgroundColor)) -->
+        <Border x:Name="DetailsColumn" Grid.Column="4" MinWidth="500" Background="{DynamicResource ControlBackgroundBrush}"
+                Visibility="{Binding Model.ShowDetails, Converter={x:Static ui:Converters.Visible}}">
+          <ContentControl x:Name="DetailsHost" Focusable="False" IsTabStop="False" />
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</v:VaultView>

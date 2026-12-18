@@ -1,0 +1,38 @@
+<v:VaultView x:Class="Vault.App.Views.AccountRowGuard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- HStack(spacing: 10) { codeText (+ "Copied" on top); CountdownRing } -->
+  <StackPanel Orientation="Horizontal">
+    <Grid VerticalAlignment="Center">
+      <!-- The code keeps its slot while "Copied" shows on top of it, so nothing next to it moves when you click. -->
+      <Grid x:Name="CodeSlot" Opacity="{Binding CodeOpacity}">
+        <!-- Text("•••••").font(.custom("Menlo", size: 17)).foregroundStyle(.secondary) -->
+        <TextBlock x:Name="HiddenCodeText" Style="{StaticResource Mono17}" Text="•••••" Foreground="{DynamicResource LabelSecondaryBrush}"
+                   VerticalAlignment="Center" Visibility="{Binding ShowsHiddenCode, Converter={x:Static ui:Converters.Visible}}" />
+        <!-- Text(code).font(.custom("Menlo", size: 17).weight(.bold)).tracking(1) -->
+        <ui:TrimmedText x:Name="CodeText" Text="{Binding Code}" Tracking="1" FontFamily="{x:Static ui:UiFonts.Mono}" FontSize="17" FontWeight="Bold"
+                        Foreground="{DynamicResource LabelPrimaryBrush}" VerticalAlignment="Center"
+                        Visibility="{Binding ShowsCode, Converter={x:Static ui:Converters.Visible}}" />
+        <!-- Text("no guard").font(.ui(11)).foregroundStyle(.tertiary) -->
+        <TextBlock x:Name="NoGuardText" Style="{StaticResource Ui11}" Text="no guard" Foreground="{DynamicResource LabelTertiaryBrush}"
+                   VerticalAlignment="Center" Visibility="{Binding ShowsNoGuard, Converter={x:Static ui:Converters.Visible}}" />
+      </Grid>
+      <!-- .overlay(alignment: .trailing) { Label("Copied", systemImage: "checkmark").fixedSize() }: right-aligned on the
+           code's slot and never wider than it needs, so it may reach out to the left of a short slot (the Canvas
+           takes no room and does not clip). -->
+      <Canvas x:Name="CopiedLayer" HorizontalAlignment="Right" VerticalAlignment="Center" Width="0" Height="0"
+              Visibility="{Binding Copied, Converter={x:Static ui:Converters.Visible}}">
+        <StackPanel x:Name="CopiedLabel" Orientation="Horizontal" Canvas.Right="0" SizeChanged="CopiedLabelSizeChanged">
+          <ui:SymbolIcon Symbol="checkmark" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource GreenTextBrush}"
+                         VerticalAlignment="Center" Margin="0,0,5,0" />
+          <TextBlock Style="{StaticResource Ui13Semibold}" Text="Copied" Foreground="{DynamicResource GreenTextBrush}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Canvas>
+    </Grid>
+    <!-- if account.hasGuard { CountdownRing(seconds: clock.secondsRemaining) } -->
+    <ui:CountdownRing x:Name="Ring" Seconds="{Binding SecondsRemaining}" Margin="10,0,0,0" VerticalAlignment="Center"
+                      Visibility="{Binding HasGuard, Converter={x:Static ui:Converters.Visible}}" />
+  </StackPanel>
+</v:VaultView>

@@ -1,0 +1,21 @@
+<v:VaultView x:Class="Vault.App.Views.LockedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(spacing: 12) { … }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity): centered in whatever room there is. -->
+  <StackPanel Margin="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <ui:SymbolIcon Symbol="lock" FontSize="28" FontWeight="Light" Foreground="{DynamicResource LabelTertiaryBrush}"
+                   HorizontalAlignment="Center" Margin="0,0,0,12" />
+    <TextBlock Style="{StaticResource Ui13Medium}" Text="Vault is locked" Foreground="{DynamicResource LabelSecondaryBrush}"
+               HorizontalAlignment="Center" />
+    <Button x:Name="UnlockButton" Content="Unlock" IsDefault="True" Click="UnlockClicked" HorizontalAlignment="Center" Margin="0,12,0,0" />
+    <Button x:Name="RecoverButton" Style="{StaticResource LinkButton}" Content="Recover or reset…" Click="RecoverClicked"
+            HorizontalAlignment="Center" Margin="0,12,0,0"
+            Visibility="{Binding Model.RecoveryAvailable, Converter={x:Static ui:Converters.Visible}}" />
+    <!-- Text(e).font(.ui(11)).foregroundStyle(.red).multilineTextAlignment(.center) -->
+    <TextBlock x:Name="ErrorText" Style="{StaticResource Ui11}" Text="{Binding Model.ErrorMessage}" Foreground="{DynamicResource RedTextBrush}"
+               TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,12,0,0"
+               Visibility="{Binding Model.ErrorMessage, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+  </StackPanel>
+</v:VaultView>

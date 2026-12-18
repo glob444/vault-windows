@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
@@ -89,6 +90,87 @@ public static class ViewHarness
     {
         Run(view, model, test, windows, dark: false, width, height);
         Run(view, model, test, windows, dark: true, width, height);
+    }
+
+    /// <summary>The folder the pictures of <paramref name="folder"/> are written to: <c>%TEMP%\vault-snap\&lt;folder&gt;</c>.</summary>
+    /// <param name="folder">One folder name per package, for example <c>app-shell-renders</c>.</param>
+    public static string PictureFolder(string folder)
+    {
+        RequireFileName(folder, nameof(folder));
+        return Path.Combine(Path.GetTempPath(), "vault-snap", folder);
+    }
+
+    /// <summary>
+    /// Draws <paramref name="element"/> as it is laid out now, on the background of its window, and writes
+    /// it to <c>%TEMP%\vault-snap\&lt;folder&gt;\&lt;name&gt;-light.png</c> (<c>-dark.png</c> with the dark palette).
+    /// Returns the full path. For a view in a harness window use <see cref="ViewHost.SavePng"/>; this one is
+    /// for an element in another window (a sheet, a popover, an alert), which the test finds itself.
+    /// </summary>
+    /// <param name="element">Any element that is shown in a window (it must have been laid out).</param>
+    /// <param name="folder">One folder name per package, for example <c>app-shell-renders</c>.</param>
+    /// <param name="name">The file name without theme and extension, for example <c>sidebar-many-accounts</c>.</param>
+    /// <param name="scale">2 for a picture with twice the pixels (small text is easier to judge).</param>
+    public static string SavePng(FrameworkElement element, string folder, string name, double scale = 1)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        RequireFileName(name, nameof(name));
+        StaTest.Dispatcher.VerifyAccess();
+        StaTest.Flush();
+        var directory = PictureFolder(folder);
+        _ = Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, $"{name}-{(AppTheme.IsDark ? "dark" : "light")}.png");
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(Picture(element, scale)));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+        return path;
+    }
+
+    /// <summary>The element as a bitmap, on the background of its window (a view alone is transparent where it draws nothing).</summary>
+    internal static BitmapSource Picture(FrameworkElement element, double scale)
+    {
+        if (!(scale is >= 0.25 and <= 4)) throw new ArgumentOutOfRangeException(nameof(scale), scale, "A scale from 0.25 to 4.");
+        if (element.ActualWidth < 1 || element.ActualHeight < 1)
+        {
+            throw new InvalidOperationException(
+                $"{element.GetType().Name} has no size ({element.ActualWidth:0.#} x {element.ActualHeight:0.#}), so there is nothing to draw. Is it shown, and visible?");
+        }
+        var size = new Size(element.ActualWidth, element.ActualHeight);
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            var bounds = new Rect(size);
+            var background = Window.GetWindow(element)?.Background ?? Application.Current.TryFindResource("WindowBackgroundBrush") as Brush;
+            // A window of its own that is transparent (a popover, the tray panel) draws its own background.
+            if (background is not null) context.DrawRectangle(background, null, bounds);
+            // A brush of the element. Its coordinates are those of the element's parent: the element sits in them
+            // at its offset (its margin, its place in a panel), so the viewbox starts there. Without that the
+            // picture is shifted by the offset and loses its right and bottom edges. The viewbox has the size of
+            // the layout slot, so empty edges are kept.
+            var offset = VisualTreeHelper.GetOffset(element);
+            var brush = new VisualBrush(element)
+            {
+                Stretch = Stretch.None,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(new Point(offset.X, offset.Y), size),
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = bounds,
+            };
+            context.DrawRectangle(brush, null, bounds);
+        }
+        var bitmap = new RenderTargetBitmap(
+            Math.Max(1, (int)Math.Ceiling(size.Width * scale)), Math.Max(1, (int)Math.Ceiling(size.Height * scale)),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private static void RequireFileName(string value, string parameter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);
+        if (value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || value is "." or "..")
+            throw new ArgumentException($"'{value}' is not a plain file name.", parameter);
     }
 
     private static BindingListener InstallListener()
@@ -243,6 +325,33 @@ public sealed class ViewHost
         bitmap.Freeze();
         return bitmap;
     }
+
+    /// <summary>
+    /// Writes a picture of the view as it looks now to
+    /// <c>%TEMP%\vault-snap\&lt;folder&gt;\&lt;name&gt;-light.png</c> (<c>-dark.png</c> with the dark palette, so the
+    /// same call inside <see cref="ViewHarness.RunInLightAndDark"/> gives both files) and returns the path.
+    /// Look at the pictures: the automatic checks do not see clipped text or a wrong color.
+    /// </summary>
+    /// <param name="folder">One folder name per package, for example <c>app-shell-renders</c>.</param>
+    /// <param name="name">The file name without theme and extension: the view and its state, for example <c>sidebar-search-no-result</c>.</param>
+    /// <param name="element">
+    /// What to draw: by default the whole content of the harness window. Pass the content of a sheet, a
+    /// popover or an alert (each is a window of its own; find it through <c>Window.OwnedWindows</c> or
+    /// <see cref="OpenWindows"/>) to draw that.
+    /// </param>
+    /// <param name="scale">2 for a picture with twice the pixels.</param>
+    public string SavePng(string folder, string name, FrameworkElement? element = null, double scale = 1)
+    {
+        Drain();
+        return ViewHarness.SavePng(element ?? (FrameworkElement)Window.Content, folder, name, scale);
+    }
+
+    /// <summary>
+    /// The windows that are open besides the harness window, newest last: the sheets, alerts and popovers
+    /// the view has presented (<c>.Content</c> of one is what <see cref="SavePng"/> takes as its element).
+    /// </summary>
+    public IReadOnlyList<Window> OpenWindows() =>
+        [.. Application.Current.Windows.OfType<Window>().Where(window => !ReferenceEquals(window, Window) && window.IsVisible)];
 
     /// <summary>The binding errors and warnings WPF reported since the view was shown (or since the last call).</summary>
     public IReadOnlyList<string> TakeBindingErrors() => listener.Take();

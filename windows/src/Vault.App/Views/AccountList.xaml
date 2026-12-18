@@ -1,0 +1,178 @@
+<v:VaultView x:Class="Vault.App.Views.AccountList"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- HStack(spacing: 4) { searchField; fold all; sort; archived and deleted }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6) -->
+    <Grid Margin="12,10,12,6">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <!-- searchField: the kit's SearchField (magnifier, "Search", clear button, Palette.card, radius 7, height 26), .padding(.trailing, 2) -->
+      <TextBox x:Name="SearchField" Style="{StaticResource SearchField}" Margin="0,0,2,0" AutomationProperties.Name="Search"
+               Text="{Binding Model.SearchText, UpdateSourceTrigger=PropertyChanged}" />
+      <Button x:Name="FoldAllButton" Grid.Column="1" Style="{StaticResource IconButton}" Margin="4,0,0,0" VerticalAlignment="Center"
+              ui:Ui.Icon="{Binding FoldSymbol}" Click="FoldAllClicked"
+              IsEnabled="{Binding Model.IsSearching, Converter={x:Static ui:Converters.Not}}"
+              AutomationProperties.Name="{Binding FoldTitle}" ui:Ui.Help="{Binding FoldTitle}"
+              Visibility="{Binding ShowsFoldAll, Converter={x:Static ui:Converters.Visible}}" />
+      <ui:MenuButton x:Name="SortButton" Grid.Column="2" Style="{StaticResource ToolbarMenuButton}" ShowsIndicator="False"
+                     FontSize="12" Padding="4,0" Height="22" MinWidth="24" ui:Ui.CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
+                     ui:Ui.Icon="arrow.up.arrow.down" AutomationProperties.Name="Sort accounts" ui:Ui.Help="{Binding SortHelp}"
+                     Visibility="{Binding Model.DeletedFilter, Converter={x:Static ui:Converters.Collapsed}}">
+        <ui:MenuButton.Menu>
+          <!-- Picker("Sort by", selection: $model.preferences.accountSort).pickerStyle(.inline): filled in code, one item per order. -->
+          <ContextMenu x:Name="SortMenu" />
+        </ui:MenuButton.Menu>
+      </ui:MenuButton>
+      <!-- Archived and Deleted are monthly chores, so they sit behind one small button. With the sidebar showing, they live there instead. -->
+      <ui:MenuButton x:Name="ArchiveButton" Grid.Column="3" Style="{StaticResource ToolbarMenuButton}" ShowsIndicator="False"
+                     FontSize="12" Padding="4,0" Height="22" MinWidth="24" ui:Ui.CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
+                     ui:Ui.Icon="{Binding ArchiveSymbol}" AutomationProperties.Name="Archived and deleted" ui:Ui.Help="Archived and deleted"
+                     Visibility="{Binding Compact, Converter={x:Static ui:Converters.Visible}}">
+        <ui:MenuButton.Menu>
+          <ContextMenu x:Name="ArchiveMenu">
+            <MenuItem x:Name="ArchivedMenuItem" Click="ShowArchivedClicked">
+              <MenuItem.Header>
+                <TextBlock Text="{Binding ArchivedMenuTitle}" />
+              </MenuItem.Header>
+            </MenuItem>
+            <MenuItem x:Name="DeletedMenuItem" Click="ShowDeletedClicked">
+              <MenuItem.Header>
+                <TextBlock Text="{Binding DeletedMenuTitle}" />
+              </MenuItem.Header>
+            </MenuItem>
+          </ContextMenu>
+        </ui:MenuButton.Menu>
+      </ui:MenuButton>
+    </Grid>
+
+    <!-- if model.archivedFilter || model.deletedFilter { back bar } else if compact { GroupChips() } else { listTitle } -->
+    <Grid Grid.Row="1">
+      <!-- HStack { Button(Label("All accounts", systemImage: "chevron.left")).buttonStyle(.link).font(.ui(12)); Spacer(); Text(…) }
+           .padding(.horizontal, 12).padding(.bottom, 6) -->
+      <DockPanel x:Name="BackBar" Margin="12,0,12,6" LastChildFill="False"
+                 Visibility="{Binding ShowsBackBar, Converter={x:Static ui:Converters.Visible}}">
+        <Button x:Name="AllAccountsButton" DockPanel.Dock="Left" Style="{StaticResource LinkButton}" FontSize="12" ui:Ui.Icon="chevron.left"
+                Content="All accounts" Click="AllAccountsClicked" VerticalAlignment="Center" />
+        <TextBlock x:Name="BackBarTitleText" DockPanel.Dock="Right" Style="{StaticResource Ui12Semibold}" Text="{Binding BackBarTitle}"
+                   Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+      </DockPanel>
+      <v:GroupChips x:Name="Chips" Visibility="{Binding ShowsChips, Converter={x:Static ui:Converters.Visible}}" />
+      <!-- listTitle (expanded mode: which list the sidebar picked, e.g. "Clover 12"):
+           HStack(spacing: 7) { tile; name; count; Spacer }.padding(.horizontal, 16).frame(height: 22).padding(.bottom, 4) -->
+      <Grid x:Name="ListTitle" Height="22" Margin="16,0,16,4" AutomationProperties.Name="{Binding TitleAccessibilityName}"
+            Visibility="{Binding ShowsTitle, Converter={x:Static ui:Converters.Visible}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,7,0">
+          <ui:GroupTile x:Name="TitleTile" Size="16" Letter="{Binding TitleLetter}" Fill="{Binding TitleFill}" Logo="{Binding TitleLogo}"
+                        Visibility="{Binding TitleShowsTile, Converter={x:Static ui:Converters.Visible}}" />
+          <ui:SymbolIcon x:Name="TitleStar" Symbol="star.fill" FontSize="11" Foreground="{DynamicResource YellowBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Visibility="{Binding TitleShowsStar, Converter={x:Static ui:Converters.Visible}}" />
+          <ui:SymbolIcon x:Name="TitleStack" Symbol="square.stack.fill" FontSize="11" Foreground="{DynamicResource LabelSecondaryBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Visibility="{Binding TitleShowsStack, Converter={x:Static ui:Converters.Visible}}" />
+        </Grid>
+        <v:LeadingTextPanel Grid.Column="1" Grid.ColumnSpan="3" VerticalAlignment="Center">
+          <TextBlock x:Name="TitleNameText" Style="{StaticResource Ui13Semibold}" Text="{Binding TitleName}" TextTrimming="CharacterEllipsis"
+                     TextWrapping="NoWrap" VerticalAlignment="Center" />
+          <TextBlock x:Name="TitleCountText" Style="{StaticResource Ui12}" Text="{Binding TitleCount}" Typography.NumeralAlignment="Tabular"
+                     Foreground="{DynamicResource LabelTertiaryBrush}" TextWrapping="NoWrap" Margin="7,0,0,0" VerticalAlignment="Center" />
+        </v:LeadingTextPanel>
+      </Grid>
+    </Grid>
+
+    <!-- The list itself. One drag controller for its rows and headers (.environmentObject(drag), .environment(\.sidebarReorder, allowsReorder)). -->
+    <Grid x:Name="ListArea" Grid.Row="2" ClipToBounds="True" ui:DragReorder.Controller="{Binding ReorderController}" SizeChanged="ListAreaSizeChanged">
+      <!-- Text("No deleted accounts").font(.ui(13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) -->
+      <TextBlock x:Name="NoDeletedText" Style="{StaticResource Ui13}" Text="No deleted accounts" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Visibility="{Binding ShowsNoDeleted, Converter={x:Static ui:Converters.Visible}}" />
+
+      <!-- EmptyState: VStack(spacing: 10) { … }.frame(maxWidth: .infinity, maxHeight: .infinity) -->
+      <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Visibility="{Binding ShowsEmptyState, Converter={x:Static ui:Converters.Visible}}">
+        <ui:SymbolIcon x:Name="EmptyIcon" Symbol="{Binding EmptySymbol}" FontSize="24" FontWeight="Light" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       HorizontalAlignment="Center" />
+        <TextBlock x:Name="EmptyText" Style="{StaticResource Ui13Medium}" Text="{Binding EmptyTitle}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                   HorizontalAlignment="Center" Margin="0,10,0,0" />
+        <StackPanel x:Name="EmptyActions" Visibility="{Binding VaultIsEmpty, Converter={x:Static ui:Converters.Visible}}">
+          <Button x:Name="ImportFromSdaButton" Content="Import from SDA…" Click="ImportFromSdaClicked" HorizontalAlignment="Center" Margin="0,10,0,0"
+                  Visibility="{Binding ShowsImportFromSda, Converter={x:Static ui:Converters.Visible}}" />
+          <Button x:Name="ImportFilesButton" Content="Import files…" Click="ImportFilesClicked" HorizontalAlignment="Center" Margin="0,10,0,0" />
+          <Button x:Name="AddAccountButton" Content="Add account…" Click="AddAccountClicked" HorizontalAlignment="Center" Margin="0,10,0,0" />
+          <v:CreateSteamAccountButton x:Name="CreateAccountButton" HorizontalAlignment="Center" Margin="0,10,0,0" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- ScrollView { LazyVStack(spacing: 0, pinnedViews: …) { … } }.scrollIndicators(.never): one virtualized list for the
+           sections, the plain list and the deleted list. No scroll bar: when it appears it narrows the rows for a
+           moment and the codes jump. Wheel and touchpad scrolling still work. -->
+      <v:RowRepeater x:Name="RowList" ItemsSource="{Binding Rows}" Focusable="False" IsTabStop="False"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Standard"
+                    KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"
+                    Visibility="{Binding ShowsRows, Converter={x:Static ui:Converters.Visible}}">
+        <v:RowRepeater.Resources>
+          <DataTemplate DataType="{x:Type v:AccountListAccountRow}">
+            <v:AccountRow Account="{Binding Account}" />
+          </DataTemplate>
+          <DataTemplate DataType="{x:Type v:AccountListHeaderRow}">
+            <v:AccountSectionHeader Section="{Binding Section}" Collapsed="{Binding Collapsed}"
+                                    Pinned="{Binding PinsSectionHeaders, RelativeSource={RelativeSource AncestorType=v:AccountList}}" />
+          </DataTemplate>
+          <!-- footer: { Color.clear.frame(height: 6) } -->
+          <DataTemplate DataType="{x:Type v:AccountListFooterRow}">
+            <Border Height="6" />
+          </DataTemplate>
+          <DataTemplate DataType="{x:Type v:AccountListDeletedRow}">
+            <v:DeletedAccountRow Entry="{Binding Entry}" />
+          </DataTemplate>
+          <!-- .padding(.vertical, 2) around the rows of a list without sections -->
+          <DataTemplate DataType="{x:Type v:AccountListPadRow}">
+            <Border Height="2" />
+          </DataTemplate>
+        </v:RowRepeater.Resources>
+        <v:RowRepeater.Template>
+          <ControlTemplate TargetType="ItemsControl">
+            <ScrollViewer CanContentScroll="True" Focusable="False" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
+                          Loaded="RowScrollerLoaded" ScrollChanged="RowsScrolled">
+              <ItemsPresenter />
+            </ScrollViewer>
+          </ControlTemplate>
+        </v:RowRepeater.Template>
+        <v:RowRepeater.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </v:RowRepeater.ItemsPanel>
+        <v:RowRepeater.ItemTemplate>
+          <DataTemplate>
+            <ContentPresenter Content="{Binding Value}" />
+          </DataTemplate>
+        </v:RowRepeater.ItemTemplate>
+      </v:RowRepeater>
+
+      <!-- pinnedViews: [.sectionHeaders]: the header of the section at the top of the list stays there until the next
+           section pushes it out. The rows are virtualized, so it is a second header laid over the list (code-behind). -->
+      <v:AccountSectionHeader x:Name="PinnedHeader" VerticalAlignment="Top" Pinned="True"
+                              Section="{Binding PinnedSection}" Collapsed="{Binding PinnedCollapsed}"
+                              Visibility="{Binding ShowsPinnedHeader, Converter={x:Static ui:Converters.Visible}}" />
+    </Grid>
+  </Grid>
+</v:VaultView>

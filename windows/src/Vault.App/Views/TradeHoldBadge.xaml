@@ -1,0 +1,12 @@
+<v:VaultView x:Class="Vault.App.Views.TradeHoldBadge"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- HStack(spacing: 3) { hourglass; Text }.font(.ui(detailed ? 11 : 10, .bold)) black 80 % on a yellow capsule,
+       padding 5 / 8, min height 16 / 20: the kit's YellowCapsule (Large = detailed). The view hides itself once the
+       hold is over (code-behind). -->
+  <ContentControl x:Name="Capsule" Style="{StaticResource YellowCapsule}" ui:Ui.Icon="hourglass" ui:Ui.ControlSize="{Binding CapsuleSize}">
+    <TextBlock x:Name="LabelText" Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+  </ContentControl>
+</v:VaultView>

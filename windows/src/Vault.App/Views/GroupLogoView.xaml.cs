@@ -1,11 +1,11 @@
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Vault.Core;
 
 namespace Vault.App.Views;
 
-// Stub of `struct GroupLogoView: View` in Sources/VaultApp/SidebarDrag.swift. The class name, base class, constructor and
-// parameters are final. To port: add GroupLogoView.xaml (x:Class="Vault.App.Views.GroupLogoView"), call
-// InitializeComponent() at the end of the constructor, and remove this comment.
+// Port of `struct GroupLogoView: View` in Sources/VaultApp/SidebarDrag.swift.
 
 /// <summary>A group's logo (its SVG) or its color dot.</summary>
 public partial class GroupLogoView : AppView
@@ -15,6 +15,7 @@ public partial class GroupLogoView : AppView
 
     public GroupLogoView()
     {
+        InitializeComponent();
     }
 
     public Group? Group
@@ -27,5 +28,18 @@ public partial class GroupLogoView : AppView
     {
         get => (double)GetValue(SizeProperty);
         set => SetValue(SizeProperty, value);
+    }
+
+    /// <summary>Swift: <c>if let svg = group?.logoSVG, let image = GroupLogoCache.image(for: svg)</c>.</summary>
+    public ImageSource? Logo => Group?.LogoSVG is { } svg ? GroupLogoCache.Image(svg) : null;
+
+    public bool HasLogo => Logo is not null;
+
+    protected override void OnRefresh()
+    {
+        // group.map { Color(hex: $0.colorHex) } ?? Color(nsColor: .systemGray). The gray is a resource reference, so
+        // it follows the theme.
+        if (Group is { } group) DotFill.Fill = GroupBrushes.For(group.ColorHex);
+        else DotFill.SetResourceReference(Shape.FillProperty, "GrayBrush");
     }
 }

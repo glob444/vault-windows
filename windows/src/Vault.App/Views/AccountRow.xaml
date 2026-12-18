@@ -1,0 +1,66 @@
+<v:VaultView x:Class="Vault.App.Views.AccountRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- The row's slot (Metrics.rowHeight, 56): hover area, drag source and drop target
+       (.contentShape(Rectangle()).onHover.modifier(SidebarReorderable(…, height: Metrics.rowHeight))). -->
+  <Grid x:Name="Slot" Background="Transparent"
+        ui:DragReorder.DragItem="{Binding ReorderItem}" ui:DragReorder.DropKey="{Binding ReorderKey}" ui:DragReorder.DropTarget="{Binding Account}">
+    <!-- .padding(.horizontal, 8).frame(height: Metrics.rowHeight - 4).background(RowHighlight(…)).padding(.horizontal, 6).padding(.vertical, 2) -->
+    <Button x:Name="RowButton" Style="{x:Static v:ShellStyles.RowButton}" Height="52" Margin="6,2" Click="RowClicked"
+            PreviewMouseLeftButtonDown="RowPressed" PreviewKeyDown="RowKeyPressed" ContextMenuOpening="RowMenuOpening"
+            ui:Ui.IsSelected="{Binding IsSelected}" ui:Ui.IsFlashed="{Binding Copied}"
+            AutomationProperties.Name="{Binding AccessibilityName}">
+      <Button.ContextMenu>
+        <!-- Filled each time it opens (RowMenuOpening): the items depend on the account and on the model then. -->
+        <ContextMenu x:Name="RowMenu" />
+      </Button.ContextMenu>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <ui:AccountLogoTile x:Name="Tile" Size="28" Initials="{Binding Initials}" Fill="{Binding GroupFill}" Logo="{Binding GroupLogo}"
+                            IsArchived="{Binding IsArchived}" VerticalAlignment="Center" />
+        <!-- HStack(spacing: 10): 10 after the tile; then the Spacer(minLength: 4) with 10 on each side of it. -->
+        <StackPanel Grid.Column="1" Margin="10,0,24,0" VerticalAlignment="Center">
+          <v:LeadingTextPanel>
+            <TextBlock x:Name="NameText" Text="{Binding Account.DisplayName}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Ui13Semibold}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsArchived}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <ui:SymbolIcon x:Name="FavoriteStar" Symbol="star.fill" FontSize="9" Foreground="{DynamicResource YellowBrush}" Margin="4,0,0,0"
+                           VerticalAlignment="Center" AutomationProperties.Name="Favorite"
+                           Visibility="{Binding IsFavorite, Converter={x:Static ui:Converters.Visible}}" />
+            <v:TradeHoldBadge x:Name="TradeHoldView" Start="{Binding TradeHoldStart}" Margin="4,0,0,0" VerticalAlignment="Center" />
+          </v:LeadingTextPanel>
+          <TextBlock x:Name="LoginText" Style="{StaticResource Ui11}" Text="{Binding Account.Login}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,2,0,0" />
+        </StackPanel>
+        <!-- Only reads an already-known count and opens this account's window on click. -->
+        <ui:ConfirmationsPill x:Name="Pill" Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center" Click="PillClicked"
+                              Count="{Binding PendingCount}" IsRevealed="{Binding IsMouseOver, ElementName=Slot}"
+                              IsArchived="{Binding IsArchived}" AccountName="{Binding Account.DisplayName}" IsEnabled="{Binding Model.Unlocked}" />
+        <ui:SymbolIcon x:Name="ArchivedIcon" Grid.Column="3" Symbol="archivebox" FontSize="13" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       VerticalAlignment="Center" ui:Ui.Help="Archived"
+                       Visibility="{Binding IsArchived, Converter={x:Static ui:Converters.Visible}}" />
+        <!-- Clicking the code itself always copies it, whatever the row-click setting is (.contentShape(Rectangle()).onTapGesture). -->
+        <Border x:Name="CodeArea" Grid.Column="3" Background="Transparent" VerticalAlignment="Stretch" ui:Ui.Help="Click to copy the code"
+                Visibility="{Binding IsArchived, Converter={x:Static ui:Converters.Collapsed}}">
+          <v:AccountRowGuard x:Name="Guard" Account="{Binding Account}" Copied="{Binding Copied}" HideCode="{Binding Model.Preferences.HideListCodes}"
+                             VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+    </Button>
+  </Grid>
+</v:VaultView>

@@ -1,0 +1,18 @@
+<v:AppView x:Class="Vault.App.Views.GroupLogoView"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           xmlns:ui="clr-namespace:Vault.App.Design">
+  <Grid Width="{Binding Size}" Height="{Binding Size}">
+    <!-- Image(nsImage:).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(width: size, height: size) -->
+    <Image x:Name="LogoImage" Source="{Binding Logo}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+           Visibility="{Binding HasLogo, Converter={x:Static ui:Converters.Visible}}" />
+    <!-- Circle().fill(group color ?? systemGray).overlay(Circle().strokeBorder(primary 22 %, lineWidth: 1)).frame(width: 8, height: 8) -->
+    <Grid x:Name="ColorDot" Width="8" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+          Visibility="{Binding HasLogo, Converter={x:Static ui:Converters.Collapsed}}">
+      <Ellipse x:Name="DotFill" />
+      <!-- Keeps dark group colors (navy) visible on the dark sidebar. Primary is 85 %: 0.26 of it is the 22 %. -->
+      <Ellipse Stroke="{DynamicResource LabelPrimaryBrush}" StrokeThickness="1" Opacity="0.26" />
+    </Grid>
+  </Grid>
+</v:AppView>

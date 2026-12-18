@@ -1,0 +1,25 @@
+<v:VaultView x:Class="Vault.App.Views.AccountGuardPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- HStack(spacing: 16) { VStack(alignment: .leading, spacing: 2) { title; code }; Spacer(); ZStack { ring; seconds } } -->
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="*" MinWidth="16" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center">
+      <TextBlock Style="{StaticResource Ui10Semibold}" Text="LOGIN CODE" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,0,0,2" />
+      <!-- Text(code ?? "—").font(.custom("Menlo", size: 32).weight(.bold)).tracking(2) -->
+      <ui:TrimmedText x:Name="CodeText" Text="{Binding Code}" Tracking="2" FontFamily="{x:Static ui:UiFonts.Mono}" FontSize="32" FontWeight="Bold"
+                      Foreground="{DynamicResource LabelPrimaryBrush}" HorizontalAlignment="Left" />
+    </StackPanel>
+    <Grid Grid.Column="2" VerticalAlignment="Center">
+      <ui:CountdownRing x:Name="Ring" Seconds="{Binding SecondsRemaining}" Size="52" />
+      <TextBlock x:Name="SecondsText" Style="{StaticResource Ui14Semibold}" Text="{Binding SecondsRemaining}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
+  </Grid>
+</v:VaultView>
