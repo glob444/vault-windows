@@ -173,8 +173,30 @@ public class ProxyTests
         _ = Assert.ThrowsAny<Exception>(() => settings.Route(id));
     }
 
-    // testLegacyDecodeEncryptedRoundTripAndMalformedPolicy is not ported yet: it saves and loads a VaultDocument
-    // through VaultStore (Storage/), which is not in this snapshot. See the package report.
+    [Fact]
+    public void TestLegacyDecodeEncryptedRoundTripAndMalformedPolicy()
+    {
+        var document = new VaultDocument();
+        var legacy = VaultJson.Encode(document);
+        Assert.Null(VaultJson.Decode<VaultDocument>(legacy).ProxySettings);
+        var settings = new ProxySettings { Enabled = true, Endpoint = Endpoint() };
+        settings = settings with { Endpoint = settings.Endpoint with { Username = "private-proxy-user", Password = "private-proxy-password" } };
+        document = document with { ProxySettings = settings };
+        using var temp = new TempDirectory();
+        var root = Path.Combine(temp.Path, Guid.NewGuid().UuidString());
+        var store = new VaultStore(root);
+        using var key = SymmetricKey.Generate();
+        store.Save(document, key);
+        Assert.Equal(document, store.Load(key));
+        // `contentsOfDirectory(at:)` is not recursive; `try? Data(contentsOf:)` skips what cannot be read (folders).
+        foreach (var file in Directory.GetFiles(root).Where(file => Path.GetExtension(file).Length != 0))
+        {
+            Assert.Equal(-1, File.ReadAllBytes(file).AsSpan().IndexOf("private-proxy-password"u8));
+        }
+        var @object = Assert.IsType<JsonObject>(VaultJson.Parse(VaultJson.Encode(document)));
+        @object["proxySettings"] = new JsonObject { ["enabled"] = true, ["endpoint"] = new JsonObject { ["kind"] = "unsupported" } };
+        _ = Assert.ThrowsAny<System.Text.Json.JsonException>(() => VaultJson.Decode<VaultDocument>(VaultJson.Serialize(@object)));
+    }
 
     [Fact]
     public async Task TestLockedDefaultOldGenerationAndFailedSaveNeverStartRequests()
