@@ -43,7 +43,7 @@
     <Grid>
       <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
               BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
-      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelSecondaryBrush}"
                  Margin="{TemplateBinding Padding}" Padding="2,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                  TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
       <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" Margin="{TemplateBinding Padding}"
@@ -56,7 +56,10 @@
         <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
       </Trigger>
       <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource CardStrokeStrongBrush}" />
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Hover">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
       </Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True">
         <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -65,14 +68,15 @@
         <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
       </Trigger>
       <Trigger Property="ui:Ui.HasError" Value="True">
-        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedBrush}" />
-        <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource RedStrokeBrush}" />
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedTextBrush}" />
+        <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource RedTextBrush}" />
       </Trigger>
       <Trigger Property="Validation.HasError" Value="True">
-        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedBrush}" />
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedTextBrush}" />
       </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+        <Setter TargetName="Placeholder" Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
         <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
       </Trigger>
     </ControlTemplate.Triggers>
@@ -115,12 +119,12 @@
   <!-- ================= .plain ================= -->
   <ControlTemplate x:Key="PlainFieldTemplate" TargetType="Control">
     <Grid Background="{TemplateBinding Background}">
-      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+      <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelSecondaryBrush}"
                  Margin="{TemplateBinding Padding}" Padding="2,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                  TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
       <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" Margin="{TemplateBinding Padding}"
                     VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-      <Border x:Name="Error" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource RedBrush}" Visibility="Collapsed" />
+      <Border x:Name="Error" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource RedTextBrush}" Visibility="Collapsed" />
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="ui:Ui.IsEmpty" Value="True">
@@ -131,6 +135,7 @@
       </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+        <Setter TargetName="Placeholder" Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
       </Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
@@ -170,15 +175,15 @@
             <Border CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" />
             <DockPanel Margin="{TemplateBinding Padding}">
               <ui:SymbolIcon DockPanel.Dock="Left" Symbol="magnifyingglass" FontSize="11" FontWeight="Medium" Margin="0,0,3,0"
-                             Foreground="{DynamicResource LabelTertiaryBrush}" VerticalAlignment="Center" />
+                             Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center" />
               <Button x:Name="Clear" DockPanel.Dock="Right" Style="{DynamicResource PlainButton}" Focusable="False"
-                      Foreground="{DynamicResource LabelTertiaryBrush}" Visibility="Collapsed" Margin="4,0,0,0"
+                      Foreground="{DynamicResource LabelSecondaryBrush}" Visibility="Collapsed" Margin="4,0,0,0"
                       Command="{x:Static ui:Ui.ClearTextCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                       ToolTip="Clear search" AutomationProperties.Name="Clear search">
                 <ui:SymbolIcon Symbol="xmark.circle.fill" FontSize="11" />
               </Button>
               <Grid>
-                <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelSecondaryBrush}"
                            Padding="2,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Visibility="Collapsed" />
                 <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource TextHost}" VerticalAlignment="Center" />
               </Grid>
@@ -265,7 +270,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Grid Background="{TemplateBinding Background}">
-            <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelTertiaryBrush}"
+            <TextBlock x:Name="Placeholder" Text="{TemplateBinding ui:Ui.Placeholder}" Foreground="{DynamicResource LabelSecondaryBrush}"
                        Margin="{TemplateBinding Padding}" Padding="2,0,0,0" TextWrapping="Wrap" IsHitTestVisible="False" Visibility="Collapsed" />
             <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
           </Grid>
@@ -275,6 +280,7 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+              <Setter TargetName="Placeholder" Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -302,5 +308,10 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 </ResourceDictionary>

@@ -199,6 +199,7 @@
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Hover">
               <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource HoverBrush}" />
+              <Setter TargetName="Highlight" Property="BorderBrush" Value="{DynamicResource HoverStrokeBrush}" />
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource SelectionBrush}" />
@@ -355,6 +356,9 @@
             <Trigger Property="ui:Ui.ForceState" Value="Focused">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
             </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -417,6 +421,9 @@
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Pill" Property="Background" Value="{DynamicResource HoverBrush}" />
             </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Pill" Property="Background" Value="{DynamicResource HoverBrush}" />
+            </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Pill" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
               <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource SelectionStrokeBrush}" />
@@ -428,6 +435,9 @@
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Focused">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

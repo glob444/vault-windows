@@ -54,7 +54,7 @@ A window created before `Initialize` (or never loaded) can call `AppTheme.Attach
 | `Styles/Containers.xaml` | Cards, settings sections and rows, form rows, detail rows, dividers, badges, progress bar, disclosure chevron, status and error text. |
 | `Styles/Kit.xaml`, `KitButtons.cs`, `Tiles.cs` | DesignKit.swift: ConfirmationsPill, ConfirmationsButton, FavoriteButton, GroupTile, Avatar, AccountLogoTile. |
 | `Controls.cs`, `Visuals.cs` | Stepper, MenuButton, ColorWell; switch drawing, spinner, countdown ring, `TrimmedText`. |
-| `Ui.cs` | Attached properties: `ControlSize`, `Placeholder`, `Help`, `Detail`, `Icon`, `IsSelected`, `IsFlashed`, `HasError`, `CornerRadius`, `SecureText`, `ForceState`; `FocusRing`. |
+| `Ui.cs` | Attached properties: `ControlSize`, `Placeholder`, `Help`, `Detail`, `Icon`, `IsSelected`, `IsFlashed`, `HasError`, `CornerRadius`, `HoverBackground`, `PressedBackground`, `SecureText`, `ForceState`; `FocusRing`. |
 | `ScrollAssist.cs` | Overlay scroll bar fading, pinned section headers, sideways wheel. |
 | `Motion.cs` | `.snappy` timings and `Motion.To`, `ui:Motion.Rotation`. |
 | `Sheets.cs`, `Alerts.cs`, `Popover.cs`, `Toast.cs`, `FileDialogs.cs` | Presentation. |
@@ -74,7 +74,9 @@ A window created before `Initialize` (or never loaded) can call `AppTheme.Attach
 | `.font(.headline)`, `.caption`, `.body` | `Headline`, `Caption`, `Body` |
 | a size with no style | `ui:UiFonts.Font="ui 12.5 Semibold"` or `"mono 13 Tabular"` |
 | `.foregroundStyle(.secondary)` / `.tertiary` | `Foreground="{DynamicResource LabelSecondaryBrush}"` / `LabelTertiaryBrush` |
-| `.foregroundStyle(.red)`, `Palette.amber` … | `RedBrush`, `AmberBrush`, `GreenBrush`, `OrangeBrush`, `YellowBrush`, `TealBrush`, `BlueBrush`, `GrayBrush`, `AccentBrush` |
+| `.foregroundStyle(.red)`, `Palette.amber` … | `RedBrush`, `AmberBrush`, `GreenBrush`, `OrangeBrush`, `YellowBrush`, `TealBrush`, `BlueBrush`, `GrayBrush`, `AccentBrush` for icons, dots, bars and tints |
+| red or amber **text** (`.foregroundStyle(.red)` on a `Text`, an amber count) | `RedTextBrush`, `AmberTextBrush`: readable shades that reach 4.5:1 on the window, sidebar and card backgrounds and on amber tints (`RedBrush` and `AmberBrush` text do not) |
+| white text on a blue or red fill | `AccentFillBrush` (`AccentFillHoverBrush`, `AccentFillPressedBrush`) and `RedFillBrush` under `LabelOnAccentBrush`: white on `AccentBrush` or `RedBrush` is under 4.5:1 |
 | `.monospacedDigit()` | `Typography.NumeralAlignment="Tabular"` (or `Tabular` in a font spec) |
 | `.tracking(0.4)` | `<ui:TrimmedText Text="…" Tracking="0.4" />` |
 | `.lineLimit(1).truncationMode(.tail)` | `TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"` |
@@ -104,7 +106,7 @@ table lacks. Add new symbols to the table, never draw them by hand in a screen.
 | `.keyboardShortcut(.defaultAction)` | `IsDefault="True"` (the implicit style makes it prominent, as macOS does) |
 | `.keyboardShortcut(.cancelAction)` | `IsCancel="True"` |
 | `.buttonStyle(.borderedProminent)` | `Style="{StaticResource ProminentButton}"` |
-| `.bordered` with `role: .destructive` | `Style="{StaticResource DestructiveButton}"` |
+| `.bordered` with `role: .destructive` | `Style="{StaticResource DestructiveButton}"` (the app's own destructive look: `DestructiveTextBrush` on `DestructiveFillBrush`) |
 | `.buttonStyle(.plain)` | `Style="{StaticResource PlainButton}"` |
 | `.buttonStyle(.borderless)` | `Style="{StaticResource BorderlessButton}"` |
 | `.buttonStyle(.link)` | `Style="{StaticResource LinkButton}"` |
@@ -335,4 +337,11 @@ double-click; Enter is Done, Escape closes).
   DPI, so a 72-dpi picture opens smaller here on a high-DPI screen than on a Retina Mac.
 - The wheel zooms with Ctrl or Alt (⌘ or ⌥ on the Mac), e^(notches × 0.1) per notch.
 - Push buttons get a light hover fill, which macOS does not have, so a pointer over a button is visible.
+- Contrast: every text and icon on every control reaches WCAG 4.5:1 (3:1 for icons, outlines and focus
+  rings) in every state and both themes; `ContrastTests` checks it. Where the Mac colors fall short the kit
+  differs: secondary text is 60 % (macOS 50–55 %), tertiary 40–48 %, placeholders use the secondary color,
+  field, checkbox and radio outlines are darker, the focus ring is opaque, white text sits on `AccentFill`
+  (a deeper blue than the accent), the destructive button is the red-tinted `ConfirmationButtonStyle(primary:
+  false)` look rather than red text on grey, and the yellow favorite star has a darker outline in light mode.
+  Pressed states darken the fill instead of fading the title.
 - File dialogs that accept files or folders show a "Use this folder" button.

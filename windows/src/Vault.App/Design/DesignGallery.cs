@@ -225,7 +225,8 @@ internal static partial class DesignGallerySections
 
     private static Button SizedButton(UiControlSize size)
     {
-        var button = new Button { Content = size.ToString() };
+        // Centered, so the row does not stretch the small sizes to the large one's height.
+        var button = new Button { Content = size.ToString(), VerticalAlignment = VerticalAlignment.Center };
         Ui.SetControlSize(button, size);
         return button;
     }

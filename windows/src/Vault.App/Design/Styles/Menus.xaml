@@ -229,6 +229,10 @@
               <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
               <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
             </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
             </Trigger>
@@ -256,8 +260,9 @@
       <Setter.Value>
         <ControlTemplate TargetType="ComboBox">
           <Grid>
+            <!-- Fill and shadow once (the dark fills are translucent); Chrome is the outline. -->
             <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
-            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
             <DockPanel Margin="{TemplateBinding Padding}">
               <!-- The accent square with the up/down chevrons. -->
@@ -287,16 +292,16 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Hover">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
             </Trigger>
             <Trigger Property="IsDropDownOpen" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -307,6 +312,7 @@
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
               <Setter TargetName="Arrows" Property="Background" Value="{DynamicResource GrayBrush}" />
+              <Setter TargetName="Arrows" Property="Opacity" Value="0.6" />
               <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
               <Setter TargetName="Shadow" Property="Opacity" Value="0.6" />
             </Trigger>
@@ -344,10 +350,13 @@
               <Setter TargetName="Indicator" Property="Visibility" Value="Collapsed" />
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.7" />
             </Trigger>
             <Trigger Property="IsMenuOpen" Value="True">
-              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.7" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Row" Property="Opacity" Value="0.7" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -389,6 +398,10 @@
               <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SelectionBrush}" />
               <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
             </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SelectionBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+            </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
             </Trigger>
@@ -408,8 +421,9 @@
       <Setter.Value>
         <ControlTemplate TargetType="ui:MenuButton">
           <Grid>
+            <!-- Fill and shadow once, as in PushButton; Chrome is the outline. -->
             <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
-            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
             <DockPanel Margin="{TemplateBinding Padding}">
               <ui:SymbolIcon x:Name="Indicator" DockPanel.Dock="Right" Symbol="chevron.down" FontSize="8" FontWeight="SemiBold" Margin="8,1,3,0" VerticalAlignment="Center" />
@@ -425,10 +439,19 @@
               <Setter TargetName="Indicator" Property="Visibility" Value="Collapsed" />
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.HoverBackground), RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.HoverBackground), RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.PressedBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="IsMenuOpen" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.PressedBackground), RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.PressedBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -439,6 +462,7 @@
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
               <Setter TargetName="Chrome" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Shadow" Property="Opacity" Value="0.6" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

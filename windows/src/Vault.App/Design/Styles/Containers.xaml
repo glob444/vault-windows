@@ -147,11 +147,11 @@
     <Setter Property="TextWrapping" Value="NoWrap" />
   </Style>
 
-  <!-- model.errorMessage under the lock screen: .ui(11) red, centered, wrapping. -->
+  <!-- model.errorMessage under the lock screen: .ui(11) red (RedText, the readable shade), centered, wrapping. -->
   <Style x:Key="ErrorText" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
     <Setter Property="FontSize" Value="11" />
-    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RedTextBrush}" />
     <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="AutomationProperties.LiveSetting" Value="Assertive" />
@@ -216,23 +216,23 @@
     <Setter Property="Template" Value="{StaticResource CapsuleTemplate}" />
   </Style>
 
-  <!-- AmberBadge: .ui(10, .semibold) amber on amber 18 %, padding 5, min 16 × 16. -->
+  <!-- AmberBadge: .ui(10, .semibold) amber (AmberText, the readable shade) on amber 18 %, padding 5, min 16 × 16. -->
   <Style x:Key="AmberBadge" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
     <Setter Property="FontSize" Value="10" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AmberTextBrush}" />
     <Setter Property="Background" Value="{DynamicResource AmberFillBrush}" />
     <Setter Property="Padding" Value="5,0" />
     <Setter Property="MinWidth" Value="16" />
     <Setter Property="MinHeight" Value="16" />
   </Style>
 
-  <!-- PendingBadge: .ui(10, .bold) white on red, padding 5, min 16 × 16. -->
+  <!-- PendingBadge: .ui(10, .bold) white on red (RedFill, deep enough for white text), padding 5, min 16 × 16. -->
   <Style x:Key="PendingBadge" TargetType="ContentControl" BasedOn="{StaticResource CapsuleBase}">
     <Setter Property="FontSize" Value="10" />
     <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
-    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource RedFillBrush}" />
     <Setter Property="Padding" Value="5,0" />
     <Setter Property="MinWidth" Value="16" />
     <Setter Property="MinHeight" Value="16" />

@@ -40,6 +40,8 @@
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource ButtonFillBrush}" />
+    <Setter Property="ui:Ui.HoverBackground" Value="{DynamicResource ButtonFillHoverBrush}" />
+    <Setter Property="ui:Ui.PressedBackground" Value="{DynamicResource ButtonFillPressedBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource ButtonStrokeBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="10,0" />
@@ -53,9 +55,10 @@
       <Setter.Value>
         <ControlTemplate TargetType="ButtonBase">
           <Grid>
-            <!-- The shadow sits on its own background-only element so the title keeps ClearType. -->
+            <!-- The fill and its shadow sit on their own background-only element so the title keeps ClearType.
+                 The fill is painted once: the fills are translucent in the dark palette, and a second coat would lighten them. -->
             <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
-            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}"
+            <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" />
             <Border x:Name="State" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="Transparent" />
             <ContentControl x:Name="Row" Template="{StaticResource ButtonContentRow}" Focusable="False" IsTabStop="False"
@@ -69,16 +72,16 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.HoverBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Hover">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillHoverBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.HoverBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.PressedBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{Binding Path=(ui:Ui.PressedBackground), RelativeSource={RelativeSource TemplatedParent}}" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -100,7 +103,6 @@
         <Setter Property="FontSize" Value="11" />
         <Setter Property="MinHeight" Value="19" />
         <Setter Property="Padding" Value="8,0" />
-    <Setter Property="BorderThickness" Value="1" />
         <Setter Property="ui:Ui.CornerRadius" Value="4" />
       </Trigger>
       <Trigger Property="ui:Ui.ControlSize" Value="Mini">
@@ -120,9 +122,11 @@
   <!-- ================= Prominent (.borderedProminent, and the default button) ================= -->
   <ControlTemplate x:Key="ProminentTemplate" TargetType="ButtonBase">
     <Grid>
+      <!-- The fill and its shadow; painted once, as in PushButton. -->
       <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" Effect="{DynamicResource ButtonShadow}" />
-      <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" />
-      <!-- Hover lightens and press darkens whatever the tint is (.tint(color) keeps working). -->
+      <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" />
+      <!-- Hover lightens and press darkens whatever the tint is (.tint(color) keeps working). The hover overlay is light
+           enough that white text keeps 4.5:1 on AccentFill. -->
       <Border x:Name="State" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="Transparent" />
       <ContentControl x:Name="Row" Template="{StaticResource ButtonContentRow}" Focusable="False" IsTabStop="False"
                       Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -130,15 +134,16 @@
                       ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}"
                       Margin="{TemplateBinding Padding}"
                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-      <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
-              CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+      <!-- A 2 px gap between fill and ring: on an accent fill the ring would otherwise merge with the button. -->
+      <Border x:Name="Ring" Margin="-5" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+              CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=5}" />
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="State" Property="Background" Value="#14FFFFFF" />
+        <Setter TargetName="State" Property="Background" Value="#0FFFFFFF" />
       </Trigger>
       <Trigger Property="ui:Ui.ForceState" Value="Hover">
-        <Setter TargetName="State" Property="Background" Value="#14FFFFFF" />
+        <Setter TargetName="State" Property="Background" Value="#0FFFFFFF" />
       </Trigger>
       <Trigger Property="IsPressed" Value="True">
         <Setter TargetName="State" Property="Background" Value="#29000000" />
@@ -162,7 +167,7 @@
 
   <Style x:Key="ProminentButton" TargetType="ButtonBase" BasedOn="{StaticResource PushButton}">
     <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Template" Value="{StaticResource ProminentTemplate}" />
   </Style>
@@ -172,7 +177,7 @@
     <Style.Triggers>
       <Trigger Property="IsDefault" Value="True">
         <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Template" Value="{StaticResource ProminentTemplate}" />
       </Trigger>
@@ -182,9 +187,14 @@
   <!-- Explicit key for "the default push button look" on any Button, e.g. in a ToolBar. -->
   <Style x:Key="BorderedButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}" />
 
-  <!-- Destructive role in alerts and dialogs: push button with red title. -->
+  <!-- Destructive role in alerts and dialogs. The Swift app's own destructive look (ConfirmationButtonStyle(primary: false)):
+       light red title on a red 8 % tint with a red outline. A red title on the grey push-button fill cannot reach 4.5:1. -->
   <Style x:Key="DestructiveButton" TargetType="ButtonBase" BasedOn="{StaticResource PushButton}">
-    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource DestructiveTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource DestructiveFillBrush}" />
+    <Setter Property="ui:Ui.HoverBackground" Value="{DynamicResource DestructiveFillHoverBrush}" />
+    <Setter Property="ui:Ui.PressedBackground" Value="{DynamicResource DestructiveFillPressedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RedStrokeBrush}" />
   </Style>
 
   <!-- ================= Plain (.plain) and borderless (.borderless) ================= -->
@@ -207,15 +217,15 @@
                             ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}"
                             Margin="{TemplateBinding Padding}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-            <Border x:Name="Ring" Margin="-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+            <Border x:Name="Ring" Margin="-4,-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
                     CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=2}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.7" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-              <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.7" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -250,7 +260,7 @@
                             ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}"
                             Margin="{TemplateBinding Padding}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-            <Border x:Name="Ring" Margin="-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4" />
+            <Border x:Name="Ring" Margin="-4,-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsPressed" Value="True">
@@ -286,8 +296,9 @@
                       ui:Ui.Icon="{TemplateBinding ui:Ui.Icon}"
                       Margin="{TemplateBinding Padding}"
                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-      <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
-              CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
+      <!-- A 2 px gap between fill and ring: on an accent fill the ring would otherwise merge with the button. -->
+      <Border x:Name="Ring" Margin="-5" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
+              CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=5}" />
     </Grid>
     <ControlTemplate.Triggers>
       <Trigger Property="ui:FocusRing.IsVisible" Value="True">
@@ -310,7 +321,7 @@
     <Setter Property="Template" Value="{StaticResource FilledTemplate}" />
   </Style>
 
-  <!-- QuietButtonStyle dims only its fill while pressed. -->
+  <!-- QuietButtonStyle dims only its fill while pressed (the title keeps its contrast). -->
   <ControlTemplate x:Key="QuietTemplate" TargetType="ButtonBase">
     <Grid>
       <Border x:Name="Chrome" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{TemplateBinding Background}" />
@@ -342,7 +353,8 @@
     </ControlTemplate.Triggers>
   </ControlTemplate>
 
-  <!-- QuietButtonStyle(): .ui(12, .medium), padding 12 × height 28, radius 7, primary 8 % fill; pressed fill 75 %, disabled 45 %. -->  <Style x:Key="QuietButton" TargetType="ButtonBase" BasedOn="{StaticResource FilledButtonBase}">
+  <!-- QuietButtonStyle(): .ui(12, .medium), padding 12 × height 28, radius 7, primary 8 % fill; pressed fill 75 %, disabled 45 %. -->
+  <Style x:Key="QuietButton" TargetType="ButtonBase" BasedOn="{StaticResource FilledButtonBase}">
     <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
     <Setter Property="Background" Value="{DynamicResource QuietFillBrush}" />
     <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
@@ -362,25 +374,33 @@
       <Trigger Property="IsPressed" Value="True">
         <Setter Property="Background" Value="{DynamicResource QuietFillBrush}" />
       </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+        <Setter Property="Background" Value="{DynamicResource QuietFillBrush}" />
+      </Trigger>
     </Style.Triggers>
   </Style>
 
-  <!-- QuietButtonStyle(prominent: true): the single accent button of a header. -->
+  <!-- QuietButtonStyle(prominent: true): the single accent button of a header. Pressed darkens the fill instead of
+       fading it: a faded blue no longer holds white text at 4.5:1 on the light window. -->
   <Style x:Key="QuietProminentButton" TargetType="ButtonBase" BasedOn="{StaticResource QuietButton}">
     <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
+    <Setter Property="Template" Value="{StaticResource FilledTemplate}" />
     <Style.Triggers>
       <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
       </Trigger>
       <Trigger Property="ui:Ui.ForceState" Value="Hover">
-        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
       </Trigger>
       <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillPressedBrush}" />
       </Trigger>
       <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentFillPressedBrush}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.45" />
       </Trigger>
     </Style.Triggers>
   </Style>
@@ -423,13 +443,13 @@
               <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Row" Property="Opacity" Value="0.65" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.75" />
               <Setter TargetName="Pill" Property="Opacity" Value="0.65" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Pressed">
               <Setter TargetName="Pill" Property="Background" Value="{DynamicResource HoverBrush}" />
               <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
-              <Setter TargetName="Row" Property="Opacity" Value="0.65" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.75" />
               <Setter TargetName="Pill" Property="Opacity" Value="0.65" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
@@ -439,7 +459,7 @@
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Foreground" Value="{DynamicResource LabelTertiaryBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -447,7 +467,9 @@
     </Setter>
   </Style>
 
-  <!-- ConfirmationButtonStyle(primary: true / false): .ui(12, .semibold), height 34, radius 9, 1 px outline; pressed 72 %, disabled 40 %. -->
+  <!-- ConfirmationButtonStyle(primary: true / false): .ui(12, .semibold), height 34, radius 9, 1 px outline; disabled 40 %.
+       Swift fades the whole button to 72 % while pressed; here only the fill changes, so the title keeps 4.5:1.
+       Hover strengthens the fill a little, as the push buttons do (Swift draws no hover here). -->
   <Style x:Key="ConfirmationButtonBase" TargetType="ButtonBase" BasedOn="{StaticResource FilledButtonBase}">
     <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Ui}" />
     <Setter Property="FontSize" Value="12" />
@@ -457,12 +479,6 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="ui:Ui.CornerRadius" Value="9" />
     <Style.Triggers>
-      <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Opacity" Value="0.72" />
-      </Trigger>
-      <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-        <Setter Property="Opacity" Value="0.72" />
-      </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Opacity" Value="0.4" />
       </Trigger>
@@ -471,14 +487,42 @@
 
   <Style x:Key="ConfirmationPrimaryButton" TargetType="ButtonBase" BasedOn="{StaticResource ConfirmationButtonBase}">
     <Setter Property="Foreground" Value="{DynamicResource LabelOnAccentBrush}" />
-    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource ProminentStrokeBrush}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Hover">
+        <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentFillPressedBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+        <Setter Property="Background" Value="{DynamicResource AccentFillPressedBrush}" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <Style x:Key="ConfirmationSecondaryButton" TargetType="ButtonBase" BasedOn="{StaticResource ConfirmationButtonBase}">
     <Setter Property="Foreground" Value="{DynamicResource DestructiveTextBrush}" />
-    <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+    <Setter Property="Background" Value="{DynamicResource DestructiveFillBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource RedStrokeBrush}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource DestructiveFillHoverBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Hover">
+        <Setter Property="Background" Value="{DynamicResource DestructiveFillHoverBrush}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource DestructiveFillPressedBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+        <Setter Property="Background" Value="{DynamicResource DestructiveFillPressedBrush}" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <!-- ================= Toolbar and icon buttons ================= -->
@@ -542,6 +586,7 @@
       </Trigger>
       <Trigger Property="ui:Ui.ForceState" Value="Hover">
         <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HoverStrokeBrush}" />
       </Trigger>
       <Trigger Property="ui:Ui.IsSelected" Value="True">
         <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
@@ -587,8 +632,12 @@
         <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
       </Trigger>
+      <!-- Pressed darkens the pill rather than fading the title, which would drop it under 4.5:1. -->
       <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Opacity" Value="0.7" />
+        <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
+      </Trigger>
+      <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+        <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
       </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Opacity" Value="0.45" />

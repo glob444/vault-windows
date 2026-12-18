@@ -196,7 +196,8 @@ public static class AppTheme
         "LabelOnAccent" => SystemColors.HighlightTextColor,
         "WindowBackground" or "ControlBackground" or "SidebarBackground" or "PopoverBackground"
             or "MenuBackground" or "TooltipBackground" or "CheckFill" or "SegmentTrack" => SystemColors.WindowColor,
-        "ButtonFill" or "ButtonFillHover" or "ButtonFillPressed" => SystemColors.ControlColor,
+        "ButtonFill" or "ButtonFillHover" or "ButtonFillPressed" or "DestructiveFill" or "DestructiveFillHover"
+            or "DestructiveFillPressed" => SystemColors.ControlColor,
         "Selection" or "Hover" or "Card" or "QuietFill" or "QuietFillHover" or "QuietFillStrong" or "SubtleFill" or "AccentSoft"
             or "AccentFaint" or "AccentSoftStrong" or "AmberFill" or "AmberFillSoft" or "AmberFillStrong"
             or "RedSoft" or "OrangeSoft" or "GreenSoft" or "YellowSoft" or "TealSoft" or "TealFaint" or "BlueSoft"
@@ -205,10 +206,11 @@ public static class AppTheme
         "Hairline" or "Separator" or "CardStroke" or "CardStrokeStrong" or "CardStrokeMedium" or "InputStroke"
             or "FieldStroke" or "ButtonStroke" or "CheckStroke" or "MenuStroke" or "RedStroke" or "BlueStroke"
             or "AccentStroke" or "ScrollThumb" or "SwitchKnob" => SystemColors.WindowTextColor,
-        "Accent" or "AccentHover" or "AccentPressed" or "MenuHighlight" or "TextSelection" or "FocusRing"
+        "Accent" or "AccentHover" or "AccentPressed" or "AccentFill" or "AccentFillHover" or "AccentFillPressed" or "RedFill" or "MenuHighlight" or "TextSelection" or "FocusRing"
             or "SegmentSelected" or "GrayTile" or "GrayTileArchived" or "SelectionStroke" or "ScrollThumbHover" => SystemColors.HighlightColor,
         "Link" or "LinkPressed" or "HoverStroke" => SystemColors.HotTrackColor,
-        "Amber" or "Red" or "Orange" or "Yellow" or "Green" or "Teal" or "Blue" or "Gray" or "DestructiveText" => SystemColors.WindowTextColor,
+        "Amber" or "Red" or "Orange" or "Yellow" or "Green" or "Teal" or "Blue" or "Gray" or "DestructiveText" or "RedText" or "AmberText"
+            or "YellowStroke" => SystemColors.WindowTextColor,
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "No high-contrast color for this palette entry."),
     };
 

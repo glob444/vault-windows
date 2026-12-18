@@ -1,7 +1,8 @@
 <!--
   The DesignKit.swift buttons: ConfirmationsPill, ConfirmationsButton and FavoriteButton (Design/KitButtons.cs).
   All three are .buttonStyle(.plain) in Swift: no hover chrome of their own except where Swift draws one,
-  dimmed while pressed and when disabled.
+  dimmed while pressed and when disabled. Pressed dims only the fill (or the star a little), so text and icons keep
+  their contrast.
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -28,13 +29,12 @@
       <Setter.Value>
         <ControlTemplate TargetType="ui:ConfirmationsPill">
           <Grid>
-            <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="9">
-              <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <ui:SymbolIcon x:Name="Shield" Symbol="checkmark.shield" FontSize="10" VerticalAlignment="Center" />
-                <TextBlock x:Name="Number" Text="{Binding Count, RelativeSource={RelativeSource TemplatedParent}}" Margin="3,0,0,0"
-                           VerticalAlignment="Center" Visibility="Collapsed" />
-              </StackPanel>
-            </Border>
+            <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="9" />
+            <StackPanel x:Name="Row" Orientation="Horizontal" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <ui:SymbolIcon x:Name="Shield" Symbol="checkmark.shield" FontSize="10" VerticalAlignment="Center" />
+              <TextBlock x:Name="Number" Text="{Binding Count, RelativeSource={RelativeSource TemplatedParent}}" Margin="3,0,0,0"
+                         VerticalAlignment="Center" Visibility="Collapsed" />
+            </StackPanel>
             <Border x:Name="Ring" Margin="-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="11" Visibility="Collapsed" IsHitTestVisible="False" />
           </Grid>
           <ControlTemplate.Triggers>
@@ -60,6 +60,7 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.45" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -87,7 +88,7 @@
         <Setter Property="Background" Value="{DynamicResource QuietFillStrongBrush}" />
       </Trigger>
       <Trigger Property="HasCount" Value="True">
-        <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AmberTextBrush}" />
         <Setter Property="Background" Value="{DynamicResource AmberFillSoftBrush}" />
       </Trigger>
       <MultiTrigger>
@@ -120,14 +121,13 @@
       <Setter.Value>
         <ControlTemplate TargetType="ui:ConfirmationsButton">
           <Grid>
-            <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="6">
-              <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
-                <ui:SymbolIcon Symbol="checkmark.shield" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock Text="Confirmations" FontSize="12" FontWeight="Medium" Margin="5,0,0,0" VerticalAlignment="Center" />
-                <ContentControl x:Name="Badge" Style="{StaticResource AmberBadge}" Margin="5,0,0,0"
-                                Content="{Binding Count, RelativeSource={RelativeSource TemplatedParent}}" />
-              </StackPanel>
-            </Border>
+            <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="6" />
+            <StackPanel x:Name="Row" Orientation="Horizontal" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+              <ui:SymbolIcon Symbol="checkmark.shield" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Text="Confirmations" FontSize="12" FontWeight="Medium" Margin="5,0,0,0" VerticalAlignment="Center" />
+              <ContentControl x:Name="Badge" Style="{StaticResource AmberBadge}" Margin="5,0,0,0"
+                              Content="{Binding Count, RelativeSource={RelativeSource TemplatedParent}}" />
+            </StackPanel>
             <Border x:Name="Ring" Margin="-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False" />
           </Grid>
           <ControlTemplate.Triggers>
@@ -148,6 +148,7 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+              <Setter TargetName="Row" Property="Opacity" Value="0.45" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -155,7 +156,8 @@
     </Setter>
   </Style>
 
-  <!-- FavoriteButton: star.fill yellow or star secondary, medium weight, frame size + 11 (set by the control). -->
+  <!-- FavoriteButton: star.fill yellow or star secondary, medium weight, frame size + 11 (set by the control).
+       The yellow star gets a YellowStroke outline: yellow alone is under 3:1 on the light palette's backgrounds. -->
   <Style TargetType="ui:FavoriteButton">
     <Setter Property="OverridesDefaultStyle" Value="True" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -165,20 +167,24 @@
       <Setter.Value>
         <ControlTemplate TargetType="ui:FavoriteButton">
           <Grid Background="Transparent">
-            <ui:SymbolIcon x:Name="Star" Symbol="star" FontSize="{Binding Size, RelativeSource={RelativeSource TemplatedParent}}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Grid x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <ui:SymbolIcon x:Name="Star" Symbol="star" FontSize="{Binding Size, RelativeSource={RelativeSource TemplatedParent}}" />
+              <ui:SymbolIcon x:Name="StarOutline" Symbol="star" FontSize="{Binding Size, RelativeSource={RelativeSource TemplatedParent}}"
+                             Foreground="{DynamicResource YellowStrokeBrush}" Visibility="Collapsed" />
+            </Grid>
             <Border x:Name="Ring" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="5" Visibility="Collapsed" IsHitTestVisible="False" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsFavorite" Value="True">
               <Setter TargetName="Star" Property="Symbol" Value="star.fill" />
               <Setter TargetName="Star" Property="Foreground" Value="{DynamicResource YellowBrush}" />
+              <Setter TargetName="StarOutline" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Star" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Star" Property="Opacity" Value="0.75" />
             </Trigger>
             <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-              <Setter TargetName="Star" Property="Opacity" Value="0.6" />
+              <Setter TargetName="Star" Property="Opacity" Value="0.75" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -187,7 +193,7 @@
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Star" Property="Opacity" Value="0.45" />
+              <Setter TargetName="Glyph" Property="Opacity" Value="0.45" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

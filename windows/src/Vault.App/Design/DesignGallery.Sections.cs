@@ -100,7 +100,7 @@ internal static partial class DesignGallerySections
 
     private static UIElement Lists()
     {
-        var list = new ListBox { Width = 260, Height = 150 };
+        var list = new ListBox { Width = 260, Height = 172 };
         foreach (var name in new[] { "Main", "Trading", "Farm 01 (hover)", "Farm 02 (focused)", "Farm 03 (copied)", "Farm 04" })
             _ = list.Items.Add(new ListBoxItem { Content = name, Height = 26, Margin = new Thickness(0, 0, 0, 2) });
         list.SelectedIndex = 1;
@@ -144,7 +144,7 @@ internal static partial class DesignGallerySections
 
         var stack = new StackPanel();
         _ = stack.Children.Add(Row("Form (.columns)", form));
-        _ = stack.Children.Add(Row("Settings section", section, Styled(new Border { Width = 200, Height = 80, Child = Text("Outlined card", "Ui12", "LabelSecondaryBrush") }, "OutlinedCard")));
+        _ = stack.Children.Add(Row("Settings section", section, Styled(new Border { Width = 200, Height = 80, Padding = new Thickness(12), Child = Text("Outlined card", "Ui12", "LabelSecondaryBrush") }, "OutlinedCard")));
         _ = stack.Children.Add(Row("Card with detail rows", card));
         _ = stack.Children.Add(Row("Badges",
             Styled(new ContentControl { Content = 3 }, "AmberBadge"),

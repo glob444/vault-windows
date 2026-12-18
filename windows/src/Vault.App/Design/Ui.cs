@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Vault.App.Design;
 
@@ -85,6 +86,20 @@ public static class Ui
 
     public static CornerRadius GetCornerRadius(DependencyObject element) => (CornerRadius)element.GetValue(CornerRadiusProperty);
     public static void SetCornerRadius(DependencyObject element, CornerRadius value) => element.SetValue(CornerRadiusProperty, value);
+
+    /// <summary>Fill of a push button while hovered (the style's rest fill is its Background).</summary>
+    public static readonly DependencyProperty HoverBackgroundProperty = DependencyProperty.RegisterAttached(
+        "HoverBackground", typeof(Brush), typeof(Ui), new PropertyMetadata(null));
+
+    public static Brush? GetHoverBackground(DependencyObject element) => (Brush?)element.GetValue(HoverBackgroundProperty);
+    public static void SetHoverBackground(DependencyObject element, Brush? value) => element.SetValue(HoverBackgroundProperty, value);
+
+    /// <summary>Fill of a push button while pressed.</summary>
+    public static readonly DependencyProperty PressedBackgroundProperty = DependencyProperty.RegisterAttached(
+        "PressedBackground", typeof(Brush), typeof(Ui), new PropertyMetadata(null));
+
+    public static Brush? GetPressedBackground(DependencyObject element) => (Brush?)element.GetValue(PressedBackgroundProperty);
+    public static void SetPressedBackground(DependencyObject element, Brush? value) => element.SetValue(PressedBackgroundProperty, value);
 
     /// <summary>Gallery only: draw the control as hovered, pressed or focused.</summary>
     public static readonly DependencyProperty ForceStateProperty = DependencyProperty.RegisterAttached(

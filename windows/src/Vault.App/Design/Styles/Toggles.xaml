@@ -28,8 +28,9 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="BoxArea" Width="14" Height="14" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+              <!-- The box fill is painted once, under the shadow; Box carries the outline and, when on, the tint. -->
               <Border x:Name="Shadow" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{DynamicResource CheckFillBrush}" Effect="{DynamicResource ButtonShadow}" />
-              <Border x:Name="Box" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="{DynamicResource CheckFillBrush}"
+              <Border x:Name="Box" CornerRadius="{TemplateBinding ui:Ui.CornerRadius}" Background="Transparent"
                       BorderBrush="{DynamicResource CheckStrokeBrush}" BorderThickness="1" />
               <ui:SymbolIcon x:Name="Mark" Symbol="checkmark" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
               <Border x:Name="Dash" Width="7" Height="2" CornerRadius="1" Background="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
@@ -43,7 +44,19 @@
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource CardStrokeStrongBrush}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
+            </Trigger>
+            <!-- Pressed keeps the hover outline (faded, it would drop under 3:1); the checked triggers below hide it. -->
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Box" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
@@ -54,12 +67,6 @@
               <Setter TargetName="Box" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
               <Setter TargetName="Box" Property="BorderBrush" Value="Transparent" />
               <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
-            </Trigger>
-            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
-              <Setter TargetName="Box" Property="Opacity" Value="0.8" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -171,7 +178,7 @@
             </Grid.ColumnDefinitions>
             <Grid x:Name="BoxArea" Width="14" Height="14" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
               <Ellipse x:Name="Shadow" Fill="{DynamicResource CheckFillBrush}" Effect="{DynamicResource ButtonShadow}" />
-              <Ellipse x:Name="Circle" Fill="{DynamicResource CheckFillBrush}" Stroke="{DynamicResource CheckStrokeBrush}" StrokeThickness="1" />
+              <Ellipse x:Name="Circle" Fill="Transparent" Stroke="{DynamicResource CheckStrokeBrush}" StrokeThickness="1" />
               <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
               <Ellipse x:Name="Ring" Margin="-3" StrokeThickness="3" Stroke="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
             </Grid>
@@ -182,15 +189,23 @@
               <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource CardStrokeStrongBrush}" />
+              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource LabelSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource LabelSecondaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Setter TargetName="Circle" Property="Opacity" Value="0.8" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Circle" Property="Stroke" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Setter TargetName="Circle" Property="Opacity" Value="0.8" />
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="Circle" Property="Fill" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
               <Setter TargetName="Circle" Property="Stroke" Value="Transparent" />
               <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Circle" Property="Opacity" Value="0.8" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
@@ -230,9 +245,13 @@
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Chip" Property="Background" Value="{DynamicResource HoverBrush}" />
             </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Hover">
+              <Setter TargetName="Chip" Property="Background" Value="{DynamicResource HoverBrush}" />
+            </Trigger>
+            <!-- The selected fill is painted once, by Shadow: SegmentSelected is translucent in the dark palette. -->
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Shadow" Property="Visibility" Value="Visible" />
-              <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SegmentSelectedBrush}" />
+              <Setter TargetName="Chip" Property="Background" Value="Transparent" />
               <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource SelectionStrokeBrush}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
@@ -315,6 +334,9 @@
             <Trigger Property="IsPressed" Value="True">
               <Setter TargetName="Area" Property="Background" Value="{DynamicResource SelectionBrush}" />
             </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Area" Property="Background" Value="{DynamicResource SelectionBrush}" />
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{DynamicResource LabelDisabledBrush}" />
             </Trigger>
@@ -335,8 +357,9 @@
           <DockPanel>
             <ContentPresenter x:Name="Header" Content="{TemplateBinding Header}" Margin="0,0,6,0" VerticalAlignment="Center" />
             <Grid Width="13" Height="22" VerticalAlignment="Center">
+              <!-- Fill and shadow once; the second border only outlines and clips the arrows. -->
               <Border CornerRadius="4" Background="{DynamicResource ButtonFillBrush}" Effect="{DynamicResource ButtonShadow}" />
-              <Border CornerRadius="4" Background="{DynamicResource ButtonFillBrush}" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" ClipToBounds="True">
+              <Border CornerRadius="4" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" ClipToBounds="True">
                 <Grid>
                   <Grid.RowDefinitions>
                     <RowDefinition />
@@ -405,15 +428,18 @@
       <Setter.Value>
         <ControlTemplate TargetType="ui:ColorWell">
           <Grid>
-            <Border CornerRadius="5" Background="{DynamicResource ButtonFillBrush}" Effect="{DynamicResource ButtonShadow}" />
-            <Border x:Name="Chrome" CornerRadius="5" Background="{DynamicResource ButtonFillBrush}" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" Padding="3">
+            <Border x:Name="Shadow" CornerRadius="5" Background="{DynamicResource ButtonFillBrush}" Effect="{DynamicResource ButtonShadow}" />
+            <Border x:Name="Chrome" CornerRadius="5" BorderBrush="{DynamicResource ButtonStrokeBrush}" BorderThickness="1" Padding="3">
               <Border CornerRadius="3" Background="{TemplateBinding SelectedBrush}" />
             </Border>
             <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" CornerRadius="8" Visibility="Collapsed" IsHitTestVisible="False" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
+            </Trigger>
+            <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+              <Setter TargetName="Shadow" Property="Background" Value="{DynamicResource ButtonFillPressedBrush}" />
             </Trigger>
             <Trigger Property="ui:FocusRing.IsVisible" Value="True">
               <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
