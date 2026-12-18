@@ -1,0 +1,27 @@
+<v:VaultView x:Class="Vault.App.Views.CustomerAltRow"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- if index > 0 { LedgerHairline() }; altRow(alt) -->
+  <StackPanel>
+    <Rectangle Style="{StaticResource Hairline}" Visibility="{Binding IsFirst, Converter={x:Static ui:Converters.Collapsed}}" />
+    <!-- HStack(spacing: 10).frame(minHeight: 18).padding(.horizontal, 12).padding(.vertical, 8) -->
+    <DockPanel Margin="12,8" MinHeight="18">
+      <TextBox x:Name="NoteField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="12" Foreground="{DynamicResource LabelSecondaryBrush}"
+               ui:Ui.Placeholder="Alt" AutomationProperties.Name="Alt" Width="104" Margin="0,0,10,0" VerticalAlignment="Center"
+               Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" />
+      <Button x:Name="RemoveButton" DockPanel.Dock="Right" Style="{StaticResource PlainButton}" Foreground="{DynamicResource LabelTertiaryBrush}"
+              Margin="10,0,0,0" VerticalAlignment="Center" ui:Ui.Help="Remove this alt" AutomationProperties.Name="Remove this alt" Click="RemoveClicked">
+        <ui:SymbolIcon Symbol="minus.circle" FontSize="12" />
+      </Button>
+      <Button x:Name="CopyButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Copy"
+              Margin="10,0,0,0" VerticalAlignment="Center" Click="CopyClicked" Visibility="{Binding HasSteam, Converter={x:Static ui:Converters.Visible}}" />
+      <Button x:Name="OpenButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Open"
+              Margin="10,0,0,0" VerticalAlignment="Center" Click="OpenClicked" Visibility="{Binding HasProfile, Converter={x:Static ui:Converters.Visible}}" />
+      <TextBox x:Name="SteamField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="mono 12.5" ui:Ui.Placeholder="SteamID or profile link"
+               AutomationProperties.Name="SteamID or profile link" VerticalAlignment="Center" Text="{Binding Steam, UpdateSourceTrigger=PropertyChanged}" />
+    </DockPanel>
+  </StackPanel>
+</v:VaultView>

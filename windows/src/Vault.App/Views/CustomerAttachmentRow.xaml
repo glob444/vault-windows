@@ -1,0 +1,37 @@
+<v:VaultView x:Class="Vault.App.Views.CustomerAttachmentRow"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(alignment: .leading, spacing: 8) { … }.padding(.horizontal, 12).padding(.vertical, 8).background(RoundedRectangle(8).fill(card)) -->
+  <Border CornerRadius="8" Background="{DynamicResource CardBrush}" Padding="12,8">
+    <StackPanel>
+      <!-- HStack(spacing: 8) { icon; caption and info; Save…; minus.circle } -->
+      <DockPanel>
+        <ui:SymbolIcon x:Name="KindIcon" Symbol="{Binding KindSymbol}" FontSize="13" Foreground="{DynamicResource LabelSecondaryBrush}" Width="18"
+                       Margin="0,0,8,0" VerticalAlignment="Center" />
+        <Button x:Name="RemoveButton" DockPanel.Dock="Right" Style="{StaticResource PlainButton}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                Margin="8,0,0,0" VerticalAlignment="Center" ui:Ui.Help="{Binding RemoveHelp}" AutomationProperties.Name="{Binding RemoveHelp}"
+                Click="RemoveClicked">
+          <ui:SymbolIcon Symbol="minus.circle" FontSize="12" />
+        </Button>
+        <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Save…"
+                Margin="8,0,0,0" VerticalAlignment="Center" Click="SaveClicked" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBox x:Name="CaptionField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="12.5 Medium" ui:Ui.Placeholder="Caption"
+                   AutomationProperties.Name="Caption" Text="{Binding Caption, UpdateSourceTrigger=PropertyChanged}" />
+          <StackPanel Orientation="Horizontal" Margin="0,1,0,0" ClipToBounds="True">
+            <TextBlock x:Name="AddedLabel" Text="{Binding AddedText}" Style="{StaticResource Ui10_5}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                       TextWrapping="NoWrap" />
+            <TextBlock x:Name="SizeLabel" Text="{Binding SizeText}" Style="{StaticResource Ui10_5}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       TextWrapping="NoWrap" Margin="6,0,0,0" />
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+      <!-- if isImage { ZoomablePicture(id:, title:) { model.customerFileData(attachment).flatMap { NSImage(data: $0) } } } -->
+      <ui:ZoomablePicture x:Name="PictureView" Source="{Binding Picture}" Title="{Binding PictureTitle}" Margin="0,8,0,0"
+                          Visibility="{Binding IsImage, Converter={x:Static ui:Converters.Visible}}" />
+    </StackPanel>
+  </Border>
+</v:VaultView>

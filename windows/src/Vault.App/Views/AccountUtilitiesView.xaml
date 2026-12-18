@@ -1,0 +1,249 @@
+<v:VaultView x:Class="Vault.App.Views.AccountUtilitiesView"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <!-- VStack(alignment: .leading, spacing: 18).padding(20) -->
+    <StackPanel Margin="20">
+      <v:SteamDetailsCard x:Name="SteamDetails" AccountID="{Binding AccountID}" Margin="0,0,0,18" />
+
+      <!-- Account browser: VStack(alignment: .leading, spacing: 12).padding(16), window color, radius 14. -->
+      <Border Background="{DynamicResource WindowBackgroundBrush}" CornerRadius="14" Padding="16" Margin="0,0,0,18">
+        <StackPanel>
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid Width="36" Height="36" Margin="0,0,10,0" VerticalAlignment="Center">
+              <Border CornerRadius="10" Background="{DynamicResource BlueBrush}" Opacity="0.1" />
+              <ui:SymbolIcon Symbol="globe" FontSize="19" Foreground="{DynamicResource BlueBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Text="Account browser" Style="{StaticResource Ui14Semibold}" Margin="0,0,0,3" />
+              <TextBlock x:Name="BrowserAvailabilityText" Text="{Binding Model.Browser.AvailabilityText}" Style="{StaticResource Ui11}"
+                         Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <v:BrowserLoginButton x:Name="BrowserLogin" Account="{Binding Account}" Prominent="True" Margin="0,0,10,0" VerticalAlignment="Center" />
+            <v:BrowserMenu x:Name="BrowserTools" Account="{Binding Account}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" TextElement.FontSize="11">
+            <Button x:Name="CopyLoginButton" Style="{StaticResource LinkButton}" Content="Copy login" Margin="0,0,12,0"
+                    IsEnabled="{Binding HasLogin}" Click="CopyLoginClicked" />
+            <Button x:Name="CopyPasswordButton" Style="{StaticResource LinkButton}" Content="Copy password" Margin="0,0,12,0"
+                    IsEnabled="{Binding HasPassword}" Click="CopyPasswordClicked" />
+            <Button x:Name="CopyGuardCodeButton" Style="{StaticResource LinkButton}" Content="Copy Guard code"
+                    IsEnabled="{Binding HasSharedSecret}" Click="CopyGuardCodeClicked" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Backpack expander: VStack(alignment: .leading, spacing: 16).padding(16), window color, radius 16, primary 8 % outline. -->
+      <Border x:Name="BackpackCard" Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeMediumBrush}"
+              BorderThickness="1" CornerRadius="16" Padding="16" Margin="0,0,0,18">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid Width="42" Height="42" Margin="0,0,10,0" VerticalAlignment="Center">
+              <Border CornerRadius="12" Background="{DynamicResource BlueBrush}" Opacity="0.12" />
+              <ui:SymbolIcon Symbol="backpack.fill" FontSize="21" Foreground="{DynamicResource BlueBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Text="Backpack expander" Style="{StaticResource Ui15Semibold}" Margin="0,0,0,3" />
+              <TextBlock Text="TF2 backpack capacity" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+            </StackPanel>
+          </Grid>
+
+          <!-- if let snapshot = state.snapshot -->
+          <StackPanel x:Name="SnapshotPanel" Margin="0,16,0,0" Visibility="{Binding HasSnapshot, Converter={x:Static ui:Converters.Visible}}">
+            <UniformGrid Columns="3" Margin="0,2">
+              <StackPanel>
+                <TextBlock x:Name="CapacityValue" Text="{Binding CapacityText}" Style="{StaticResource Ui24Semibold}" Typography.NumeralAlignment="Tabular" Margin="0,0,0,4" />
+                <TextBlock Text="Capacity" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+              </StackPanel>
+              <StackPanel>
+                <TextBlock x:Name="FreeSlotsValue" Text="{Binding FreeSlotsText}" Style="{StaticResource Ui24Semibold}" Typography.NumeralAlignment="Tabular" Margin="0,0,0,4" />
+                <TextBlock Text="Free slots" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+              </StackPanel>
+              <StackPanel>
+                <TextBlock x:Name="ExpandersValue" Text="{Binding ExpandersText}" Style="{StaticResource Ui24Semibold}" Typography.NumeralAlignment="Tabular" Margin="0,0,0,4" />
+                <TextBlock Text="Expanders" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+              </StackPanel>
+            </UniformGrid>
+            <StackPanel Margin="0,16,0,0">
+              <ProgressBar x:Name="UsageBar" Value="{Binding Occupied, Mode=OneWay}" Maximum="{Binding Slots, Mode=OneWay}" Margin="0,0,0,7"
+                           AutomationProperties.Name="Backpack usage" />
+              <Grid TextElement.FontSize="10">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="UsageLabel" Text="{Binding UsageText}" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="CheckedAtLabel" Grid.Column="1" Text="{Binding CheckedAtText}" Style="{StaticResource Ui10}"
+                           Foreground="{DynamicResource LabelSecondaryBrush}" Margin="8,0,0,0"
+                           Visibility="{Binding CheckedAtText, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+              </Grid>
+            </StackPanel>
+            <!-- if !state.busy -->
+            <StackPanel Margin="0,16,0,0" Visibility="{Binding ShowsIdleSnapshotPart, Converter={x:Static ui:Converters.Visible}}">
+              <TextBlock x:Name="MaximumText" Text="Maximum backpack capacity reached." Style="{StaticResource Ui12}"
+                         Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap"
+                         Visibility="{Binding ShowsMaximum, Converter={x:Static ui:Converters.Visible}}" />
+              <TextBlock x:Name="NoExpandersText" Text="No backpack expanders in this account’s inventory." Style="{StaticResource Ui12}"
+                         Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap"
+                         Visibility="{Binding ShowsNoExpanders, Converter={x:Static ui:Converters.Visible}}" />
+              <!-- expanderPicker: VStack(alignment: .leading, spacing: 10).padding(12), accent 8 %, radius 10. -->
+              <Border x:Name="ExpanderPicker" Background="{DynamicResource BlueTintBrush}" CornerRadius="10" Padding="12"
+                      Visibility="{Binding ShowsPicker, Converter={x:Static ui:Converters.Visible}}">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                      <TextBlock x:Name="AddedSlotsLabel" Text="{Binding AddedSlotsText}" Style="{StaticResource Ui14Semibold}" Margin="0,0,0,3" />
+                      <TextBlock x:Name="UsesLabel" Text="{Binding UsesText}" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+                    </StackPanel>
+                    <Button x:Name="ReviewButton" Grid.Column="1" Content="Review &amp; use…" Style="{StaticResource ProminentButton}"
+                            VerticalAlignment="Center" Click="ReviewClicked" />
+                  </Grid>
+                  <StackPanel x:Name="AmountRow" Orientation="Horizontal" Margin="0,10,0,0" TextElement.FontSize="11"
+                              Visibility="{Binding ShowsAmountRow, Converter={x:Static ui:Converters.Visible}}">
+                    <ListBox x:Name="AmountMode" Style="{StaticResource Segmented}" ItemsSource="{Binding AmountModes}"
+                             SelectedIndex="{Binding AmountModeIndex, Mode=TwoWay}" AutomationProperties.Name="Expanders to use"
+                             VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding UseAllExpanders, Converter={x:Static ui:Converters.Collapsed}}">
+                      <TextBox x:Name="AmountField" Width="46" Margin="8,0,0,0" TextAlignment="Right" VerticalAlignment="Center"
+                               ui:Ui.Placeholder="Amount" AutomationProperties.Name="Amount"
+                               Text="{Binding ExpanderAmount, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBox.InputBindings>
+                          <KeyBinding Key="Enter" Command="{Binding SubmitAmountCommand}" />
+                        </TextBox.InputBindings>
+                      </TextBox>
+                      <ui:Stepper x:Name="AmountStepper" Margin="8,0,0,0" VerticalAlignment="Center" Minimum="1" Maximum="{Binding Usable}"
+                                  Value="{Binding StepperValue, Mode=TwoWay}" AutomationProperties.Name="Amount" />
+                      <TextBlock x:Name="OfUsableLabel" Text="{Binding OfUsableText}" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Ui11}"
+                                 Foreground="{DynamicResource LabelSecondaryBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock x:Name="LimitLabel" Text="{Binding LimitText}" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                             TextWrapping="Wrap" Margin="0,10,0,0" Visibility="{Binding LimitText, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- else if !state.busy && ready && state.message == nil -->
+          <StackPanel x:Name="NotCheckedPanel" Margin="0,16,0,0" Visibility="{Binding ShowsNotChecked, Converter={x:Static ui:Converters.Visible}}">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+              <ui:SymbolIcon Symbol="checkmark.circle" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" />
+              <TextBlock Text="Required account details are saved" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelPrimaryBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Text="Backpack not checked yet." Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+          </StackPanel>
+
+          <!-- if ready, let message = state.message -->
+          <Grid x:Name="MessageRow" Margin="0,16,0,0" Visibility="{Binding ShowsMessage, Converter={x:Static ui:Converters.Visible}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:SymbolIcon x:Name="MessageIcon" Symbol="{Binding MessageSymbol}" FontSize="11" Margin="0,1,5,0" VerticalAlignment="Top">
+              <ui:SymbolIcon.Style>
+                <Style TargetType="ui:SymbolIcon">
+                  <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Succeeded}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource GreenBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ui:SymbolIcon.Style>
+            </ui:SymbolIcon>
+            <TextBlock x:Name="MessageText" Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Ui11}">
+                  <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Succeeded}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+
+          <!-- if model.proxyProtected(account.id) -->
+          <Grid x:Name="ProxyRow" Margin="0,16,0,0" Visibility="{Binding ProxyProtected, Converter={x:Static ui:Converters.Visible}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ui:SymbolIcon Symbol="lock.shield" FontSize="11" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,1,5,0" VerticalAlignment="Top" />
+            <TextBlock Grid.Column="1" Text="TF2 uses this account’s saved proxy through the restricted Steam relay." Style="{StaticResource Ui11}"
+                       Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" />
+          </Grid>
+
+          <!-- if !ready -->
+          <StackPanel x:Name="RequirementsPanel" Margin="0,16,0,0" Visibility="{Binding Ready, Converter={x:Static ui:Converters.Collapsed}}">
+            <TextBlock x:Name="IssueText" Text="{Binding IssueSummary}" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelPrimaryBrush}"
+                       TextWrapping="Wrap" Margin="0,0,0,7" />
+            <TextBlock x:Name="AvailableText" Text="{Binding AvailableSummary}" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Separator Margin="0,16,0,16" />
+
+          <!-- The action row: busy shows the phase and Cancel, otherwise Check / Refresh. -->
+          <Grid x:Name="BusyRow" Visibility="{Binding Busy, Converter={x:Static ui:Converters.Visible}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:Spinner x:Name="BusySpinner" ui:Ui.ControlSize="Small" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock x:Name="PhaseText" Grid.Column="1" Text="{Binding Phase}" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <Button x:Name="CancelButton" Grid.Column="2" Style="{StaticResource LinkButton}" Content="Cancel" TextElement.FontSize="11"
+                    VerticalAlignment="Center" Click="CancelClicked"
+                    Visibility="{Binding UsingItem, Converter={x:Static ui:Converters.Collapsed}}" />
+          </Grid>
+          <Grid x:Name="IdleRow" Visibility="{Binding Busy, Converter={x:Static ui:Converters.Collapsed}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="InspectButton" Content="{Binding InspectTitle}" ui:Ui.Icon="arrow.clockwise" IsEnabled="{Binding Ready}"
+                    Click="InspectClicked" />
+            <TextBlock x:Name="UnavailableText" Grid.Column="2" Text="Unavailable" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                       VerticalAlignment="Center" Margin="8,0,0,0" Visibility="{Binding Ready, Converter={x:Static ui:Converters.Collapsed}}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- HStack(spacing: 14) of links, .padding(.horizontal, 2) -->
+      <Grid Margin="2,0" TextElement.FontSize="11">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Button x:Name="AccountFilesButton" Style="{StaticResource LinkButton}" ui:Ui.Icon="folder" Content="Account files" Click="AccountFilesClicked" />
+        <Button x:Name="CopySteamIDButton" Grid.Column="2" Style="{StaticResource LinkButton}" ui:Ui.Icon="doc.on.doc" Content="Copy SteamID"
+                Margin="14,0,0,0" IsEnabled="{Binding HasSteamID}" Click="CopySteamIDClicked" />
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</v:VaultView>

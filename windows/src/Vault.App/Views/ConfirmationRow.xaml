@@ -1,0 +1,101 @@
+<v:VaultView x:Class="Vault.App.Views.ConfirmationRow"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <v:VaultView.Resources>
+    <!-- The kit's PlainButton lays its content out in a horizontal stack, so content is only as wide as it needs to be.
+         The details button spans the card (the headline wraps, the chevron sits at the right edge), so it is
+         PlainButton with a template whose content fills the button: pressed 70 %, focus ring as in the kit. -->
+    <Style x:Key="StretchPlainButton" TargetType="ButtonBase" BasedOn="{StaticResource PlainButton}">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ButtonBase">
+            <Grid Background="{TemplateBinding Background}">
+              <ContentPresenter x:Name="Row" Margin="{TemplateBinding Padding}" RecognizesAccessKey="False"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+              <Border x:Name="Ring" Margin="-4,-2" BorderThickness="2" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed"
+                      IsHitTestVisible="False"
+                      CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=2}" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Row" Property="Opacity" Value="0.7" />
+              </Trigger>
+              <Trigger Property="ui:Ui.ForceState" Value="Pressed">
+                <Setter TargetName="Row" Property="Opacity" Value="0.7" />
+              </Trigger>
+              <Trigger Property="ui:FocusRing.IsVisible" Value="True">
+                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="ui:Ui.ForceState" Value="Focused">
+                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Row" Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </v:VaultView.Resources>
+  <!-- .padding(14), controlBackgroundColor in a 13-point rounded rectangle, outline primary 6 % (13 % hovered). -->
+  <Border x:Name="Card" CornerRadius="13" Padding="14" BorderThickness="1" Background="{DynamicResource ControlBackgroundBrush}">
+    <Border.Style>
+      <Style TargetType="Border">
+        <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
+        <Style.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeStrongBrush}" />
+          </Trigger>
+        </Style.Triggers>
+      </Style>
+    </Border.Style>
+    <StackPanel>
+      <Button x:Name="DetailsButton" Style="{StaticResource StretchPlainButton}" Margin="0,0,0,12"
+              ui:Ui.Help="Inspect this confirmation’s details" AutomationProperties.Name="{Binding Confirmation.Headline, FallbackValue=''}"
+              Click="DetailsClicked">
+        <Grid Background="Transparent">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <!-- icon: systemGray 20 % in an 8-point rounded 40 x 40 square, the symbol in secondary. -->
+          <Grid Grid.Column="0" Width="40" Height="40" VerticalAlignment="Top" Margin="0,0,12,0">
+            <Border CornerRadius="8" Background="{DynamicResource GrayBrush}" Opacity="0.2" />
+            <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="13" Foreground="{DynamicResource LabelSecondaryBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+          <StackPanel Grid.Column="1">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+              <TextBlock x:Name="TypeNameText" Text="{Binding Confirmation.TypeName, FallbackValue=''}" Style="{StaticResource Ui10Semibold}"
+                         Foreground="{DynamicResource LabelSecondaryBrush}" />
+              <TextBlock x:Name="AgeText" Text="{Binding Age}" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                         Margin="6,0,0,0" Visibility="{Binding Age, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+            </StackPanel>
+            <TextBlock x:Name="HeadlineText" Text="{Binding Confirmation.Headline, FallbackValue=''}" Style="{StaticResource Ui14Semibold}"
+                       Foreground="{DynamicResource LabelPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,5" />
+            <ItemsControl x:Name="SummaryLines" ItemsSource="{Binding SummaryRows}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Value.Text}" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                             TextWrapping="Wrap" Margin="0,0,0,5" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="View details" Style="{StaticResource Ui11Medium}" Foreground="{DynamicResource LinkBrush}" Margin="0,3,0,0" />
+          </StackPanel>
+          <ui:SymbolIcon Grid.Column="2" Symbol="chevron.right" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource LabelTertiaryBrush}"
+                         VerticalAlignment="Top" Margin="12,14,0,0" />
+        </Grid>
+      </Button>
+      <Separator Opacity="0.5" Margin="0,0,0,12" />
+      <v:ConfirmationActionBar x:Name="ActionBar" Confirmation="{Binding Confirmation}" Respond="{Binding RespondAction}" />
+    </StackPanel>
+  </Border>
+</v:VaultView>

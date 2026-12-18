@@ -1,0 +1,7 @@
+<v:VaultView x:Class="Vault.App.Views.AccountDetailsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views">
+  <!-- The shown section, made new when the section or (outside Groups) the account changes: Swift's .id(account.id). -->
+  <ContentControl x:Name="SectionHost" Focusable="False" IsTabStop="False" />
+</v:VaultView>

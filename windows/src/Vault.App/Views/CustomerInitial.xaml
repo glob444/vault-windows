@@ -1,0 +1,14 @@
+<v:AppView x:Class="Vault.App.Views.CustomerInitial"
+           x:ClassModifier="internal"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           Focusable="False" IsTabStop="False">
+  <!-- First letter of the name on a teal circle (teal 16 %); decorative, so not exposed to accessibility. -->
+  <Grid Width="{Binding Size}" Height="{Binding Size}">
+    <Ellipse Fill="{DynamicResource TealSoftBrush}" />
+    <TextBlock Text="{Binding Letter}" FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="{Binding LetterSize}" FontWeight="SemiBold"
+               Foreground="{DynamicResource TealBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+               xmlns:ui="clr-namespace:Vault.App.Design" />
+  </Grid>
+</v:AppView>

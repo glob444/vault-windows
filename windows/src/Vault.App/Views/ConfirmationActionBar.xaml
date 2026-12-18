@@ -1,0 +1,22 @@
+<v:AppView x:Class="Vault.App.Views.ConfirmationActionBar"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- HStack(spacing: 10): the two buttons share the width (each label .frame(maxWidth: .infinity)). -->
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="10" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
+    <Button x:Name="DenyButton" Grid.Column="0" Style="{StaticResource ConfirmationSecondaryButton}" ui:Ui.Icon="xmark"
+            HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding CancelTitle}" Click="DenyClicked">
+      <TextBlock Text="{Binding CancelTitle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+    </Button>
+    <Button x:Name="AcceptButton" Grid.Column="2" Style="{StaticResource ConfirmationPrimaryButton}" ui:Ui.Icon="checkmark"
+            HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding AcceptTitle}" Click="AcceptClicked">
+      <TextBlock Text="{Binding AcceptTitle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+    </Button>
+  </Grid>
+</v:AppView>

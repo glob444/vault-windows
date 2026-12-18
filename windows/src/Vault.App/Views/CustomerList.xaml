@@ -1,0 +1,74 @@
+<v:VaultView x:Class="Vault.App.Views.CustomerList"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- HStack(spacing: 4) { searchField; + }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6) -->
+    <Grid Grid.Row="0" Margin="12,10,12,6">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <TextBox x:Name="SearchField" Style="{StaticResource SearchField}" Margin="0,0,6,0" ui:Ui.Placeholder="Name, any Steam ID, tags…"
+               AutomationProperties.Name="Search customers" Text="{Binding Model.CustomerSearchText, UpdateSourceTrigger=PropertyChanged}" />
+      <Button x:Name="NewCustomerButton" Grid.Column="1" Style="{StaticResource BorderlessButton}" ui:Ui.Icon="plus"
+              Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center" AutomationProperties.Name="New customer"
+              ui:Ui.Help="New customer" IsEnabled="{Binding HasLedger}" Click="NewCustomerClicked" />
+    </Grid>
+
+    <!-- HStack(spacing: 7).padding(.horizontal, 16).frame(height: 22).padding(.bottom, 4) -->
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Height="22" Margin="16,0,16,4" Background="Transparent"
+                AutomationProperties.Name="{Binding HeaderAccessibleName}">
+      <ui:SymbolIcon Symbol="person.text.rectangle" FontSize="11" Foreground="{DynamicResource TealBrush}" Width="16" Height="16"
+                     Margin="0,0,7,0" VerticalAlignment="Center" />
+      <TextBlock Text="Customer ledger" Style="{StaticResource Ui13Semibold}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                 Margin="0,0,7,0" VerticalAlignment="Center" />
+      <TextBlock x:Name="CountLabel" Text="{Binding CountText}" Style="{StaticResource Ui12}" Typography.NumeralAlignment="Tabular"
+                 Foreground="{DynamicResource LabelTertiaryBrush}" VerticalAlignment="Center" />
+    </StackPanel>
+
+    <!-- The ledger could not be opened. -->
+    <StackPanel x:Name="ErrorPanel" Grid.Row="2" Margin="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Visibility="{Binding ShowsError, Converter={x:Static ui:Converters.Visible}}">
+      <ui:SymbolIcon Symbol="exclamationmark.triangle" FontSize="22" FontWeight="Light" Foreground="{DynamicResource OrangeBrush}"
+                     HorizontalAlignment="Center" Margin="0,0,0,8" />
+      <TextBlock x:Name="ErrorText" Text="{Binding Model.CustomerLedgerError}" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 TextAlignment="Center" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <!-- No customers, or none that match. -->
+    <StackPanel x:Name="EmptyPanel" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Visibility="{Binding ShowsEmpty, Converter={x:Static ui:Converters.Visible}}">
+      <ui:SymbolIcon x:Name="EmptyIcon" Symbol="{Binding EmptySymbol}" FontSize="24" FontWeight="Light" Foreground="{DynamicResource LabelTertiaryBrush}"
+                     HorizontalAlignment="Center" Margin="0,0,0,10" />
+      <TextBlock x:Name="EmptyText" Text="{Binding EmptyTitle}" Style="{StaticResource Ui13Medium}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 HorizontalAlignment="Center" />
+      <Button x:Name="EmptyNewCustomerButton" Content="New customer" HorizontalAlignment="Center" Margin="0,10,0,0" Click="NewCustomerClicked"
+              Visibility="{Binding NoCustomers, Converter={x:Static ui:Converters.Visible}}" />
+    </StackPanel>
+
+    <!-- ScrollView { LazyVStack(spacing: 0) { rows }.padding(.vertical, 2) }.scrollIndicators(.never) -->
+    <ScrollViewer x:Name="ListScroller" Grid.Row="2" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
+                  Visibility="{Binding ShowsList, Converter={x:Static ui:Converters.Visible}}">
+      <ItemsControl x:Name="Customers" ItemsSource="{Binding Rows}" Margin="0,2" Focusable="False">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <v:CustomerRow Customer="{Binding Value}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</v:VaultView>

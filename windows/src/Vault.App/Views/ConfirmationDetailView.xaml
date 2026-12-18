@@ -1,0 +1,66 @@
+<v:VaultView x:Class="Vault.App.Views.ConfirmationDetailView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design"
+             xmlns:platform="clr-namespace:Vault.App.Platform">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Header: HStack(spacing: 10), padding 20 horizontal, 12 vertical. -->
+    <Grid Grid.Row="0" Margin="20,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Button x:Name="BackButton" Grid.Column="0" Style="{StaticResource PlainButton}" Margin="0,0,10,0" VerticalAlignment="Center"
+              ui:Ui.Help="Back to confirmations" AutomationProperties.Name="Back to confirmations" Click="BackClicked">
+        <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource CardBrush}">
+          <ui:SymbolIcon Symbol="chevron.left" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Button>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock x:Name="HeadlineText" Text="{Binding Confirmation.Headline, FallbackValue=''}" Style="{StaticResource Ui14Semibold}"
+                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,0,0,3" />
+        <TextBlock Text="Details from Steam · This account’s confirmation" Style="{StaticResource Ui11}"
+                   Foreground="{DynamicResource LabelSecondaryBrush}" />
+      </StackPanel>
+      <ui:Spinner x:Name="BusySpinner" Grid.Column="2" ui:Ui.ControlSize="Small" Margin="10,0,0,0" VerticalAlignment="Center"
+                  Visibility="{Binding Busy, Converter={x:Static ui:Converters.Visible}}" />
+    </Grid>
+
+    <!-- The page: an ephemeral, passive rendering of the authenticated response (see the code-behind). -->
+    <platform:WebContentView x:Name="Page" Grid.Row="1" Margin="20,0" CornerRadius="12" Html="{Binding DetailsHtml}"
+                             AutomationProperties.Name="Steam confirmation details"
+                             Visibility="{Binding HasDetails, Converter={x:Static ui:Converters.Visible}}"
+                             Ready="PageReady" Failed="PageFailed" />
+
+    <!-- Couldn't load details. -->
+    <StackPanel x:Name="ErrorPanel" Grid.Row="1" Margin="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Visibility="{Binding ShowsError, Converter={x:Static ui:Converters.Visible}}">
+      <ui:SymbolIcon Symbol="exclamationmark.bubble" FontSize="22" Foreground="{DynamicResource OrangeBrush}" HorizontalAlignment="Center"
+                     Margin="0,0,0,10" />
+      <TextBlock Text="Couldn’t load details" Style="{StaticResource Ui16Semibold}" HorizontalAlignment="Center" TextAlignment="Center"
+                 TextWrapping="Wrap" Margin="0,0,0,10" />
+      <TextBlock x:Name="ErrorText" Text="{Binding Error}" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,10" />
+      <Button x:Name="TryAgainButton" Content="Try again" HorizontalAlignment="Center" Click="TryAgainClicked" />
+    </StackPanel>
+
+    <!-- Loading. -->
+    <StackPanel x:Name="LoadingPanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Visibility="{Binding IsLoading, Converter={x:Static ui:Converters.Visible}}">
+      <ui:Spinner ui:Ui.ControlSize="Small" HorizontalAlignment="Center" Margin="0,0,0,12" />
+      <TextBlock Text="Loading details from Steam…" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 HorizontalAlignment="Center" />
+    </StackPanel>
+
+    <v:ConfirmationActionBar x:Name="ActionBar" Grid.Row="2" Margin="20,14" Confirmation="{Binding Confirmation}" Respond="{Binding Respond}"
+                             IsEnabled="{Binding ActionsEnabled}" />
+  </Grid>
+</v:VaultView>

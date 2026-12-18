@@ -1,0 +1,196 @@
+<v:VaultView x:Class="Vault.App.Views.CustomerEditor"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- if let customer = model.customer(id) { ScrollView { ... }.background(PasteAttachmentCatcher { ... }) } -->
+  <Grid Visibility="{Binding HasCustomer, Converter={x:Static ui:Converters.Visible}}">
+    <v:PasteAttachmentCatcher x:Name="PasteCatcher" Attach="{Binding PasteAction}" IsHitTestVisible="False" />
+
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <!-- VStack(alignment: .leading, spacing: 16).padding(20) -->
+      <StackPanel Margin="20">
+
+        <!-- header: HStack(spacing: 12) { CustomerInitial(size: 40); VStack(alignment: .leading, spacing: 3) { name; Added … } } -->
+        <DockPanel>
+          <v:CustomerInitial Customer="{Binding Customer}" Size="40" Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center" />
+          <StackPanel VerticalAlignment="Center">
+            <TextBox x:Name="NameField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="19 Semibold" ui:Ui.Placeholder="Customer name"
+                     AutomationProperties.Name="Customer name" Text="{Binding CustomerName, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock x:Name="DatesLabel" Text="{Binding DatesText}" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       Margin="0,3,0,0" />
+          </StackPanel>
+        </DockPanel>
+
+        <!-- Details: VStack(alignment: .leading, spacing: 6) { title; card; Add detail } -->
+        <TextBlock Text="Details" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,16,0,0" />
+        <Border x:Name="DetailsCard" CornerRadius="10" Background="{DynamicResource CardBrush}" Margin="0,6,0,0">
+          <StackPanel>
+            <!-- LedgerRow(label: "Steam") -->
+            <DockPanel Margin="12,8" MinHeight="18" LastChildFill="True">
+              <TextBlock Text="Steam" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}" Width="104" Margin="0,0,10,0"
+                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button x:Name="CopySteamButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Copy"
+                      Margin="10,0,0,0" VerticalAlignment="Center" Click="CopySteamClicked"
+                      Visibility="{Binding HasSteam, Converter={x:Static ui:Converters.Visible}}" />
+              <Button x:Name="OpenSteamButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Open"
+                      Margin="10,0,0,0" VerticalAlignment="Center" Click="OpenSteamClicked"
+                      Visibility="{Binding HasSteamProfile, Converter={x:Static ui:Converters.Visible}}" />
+              <TextBox x:Name="SteamField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="mono 12.5" ui:Ui.Placeholder="SteamID, STEAM_0:… or profile link"
+                       AutomationProperties.Name="Steam" VerticalAlignment="Center" Text="{Binding Steam, UpdateSourceTrigger=PropertyChanged}" />
+            </DockPanel>
+            <!-- steamFormats: the typed ID in its other forms, each copied with a click. -->
+            <ItemsControl x:Name="SteamFormatsList" ItemsSource="{Binding SteamFormats}" Focusable="False" Margin="126,-4,12,8"
+                          Visibility="{Binding HasSteamFormats, Converter={x:Static ui:Converters.Visible}}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" ClipToBounds="True" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <!-- A TextBlock, not string content: a Button would read the "_" of STEAM_0 as an access key. -->
+                  <Button Style="{StaticResource PlainButton}" ui:UiFonts.Font="mono 11" Foreground="{DynamicResource LabelSecondaryBrush}"
+                          ui:Ui.Help="{Binding Value, StringFormat=Copy {0}}" AutomationProperties.Name="{Binding Value}" Margin="0,0,10,0" Click="CopyFormatClicked">
+                    <TextBlock Text="{Binding Value}" TextWrapping="NoWrap" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Rectangle Style="{StaticResource Hairline}" />
+            <!-- LedgerRow(label: "Discord") -->
+            <DockPanel Margin="12,8" MinHeight="18">
+              <TextBlock Text="Discord" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}" Width="104" Margin="0,0,10,0"
+                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button x:Name="CopyDiscordButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11.5 Medium" Content="Copy"
+                      Margin="10,0,0,0" VerticalAlignment="Center" Click="CopyDiscordClicked"
+                      Visibility="{Binding HasDiscord, Converter={x:Static ui:Converters.Visible}}" />
+              <TextBox x:Name="DiscordField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="13" ui:Ui.Placeholder="Username"
+                       AutomationProperties.Name="Discord" VerticalAlignment="Center" Text="{Binding Discord, UpdateSourceTrigger=PropertyChanged}" />
+            </DockPanel>
+            <Rectangle Style="{StaticResource Hairline}" />
+            <!-- LedgerRow(label: "Tags") -->
+            <DockPanel Margin="12,8" MinHeight="18">
+              <TextBlock Text="Tags" Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}" Width="104" Margin="0,0,10,0"
+                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <TextBox x:Name="TagsField" Style="{StaticResource PlainTextBox}" ui:UiFonts.Font="13" ui:Ui.Placeholder="vip, repeat buyer, scammer…"
+                       AutomationProperties.Name="Tags" VerticalAlignment="Center" Text="{Binding Tags, UpdateSourceTrigger=PropertyChanged}" />
+            </DockPanel>
+            <!-- ForEach(customer.fields) { LedgerHairline(); LedgerRow(label: field.label) { … } } -->
+            <ItemsControl x:Name="FieldsList" ItemsSource="{Binding Fields}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <v:CustomerFieldRow CustomerID="{Binding DataContext.CustomerID, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Field="{Binding Value}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <!-- addDetailMenu: Menu { presets } label: { Label("Add detail", systemImage: "plus") }, borderless, no indicator, .padding(.top, 2) -->
+        <ui:MenuButton x:Name="AddDetailMenu" ShowsIndicator="False" ui:Ui.Icon="plus" Content="Add detail" ui:UiFonts.Font="12"
+                       Foreground="{DynamicResource LinkBrush}" HorizontalAlignment="Left" Margin="0,8,0,0">
+          <ui:MenuButton.Menu>
+            <ContextMenu x:Name="AddDetailItems" ItemsSource="{Binding DetailPresets}" MenuItem.Click="AddDetailClicked" />
+          </ui:MenuButton.Menu>
+        </ui:MenuButton>
+
+        <!-- Alt accounts: VStack(alignment: .leading, spacing: 6) { title; alts(customer) } -->
+        <TextBlock Text="Alt accounts" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,16,0,0" />
+        <StackPanel Margin="0,6,0,0">
+          <!-- VStack(spacing: 8) { alts card if any; linked customers if any; buttons } -->
+          <Border x:Name="AltsCard" CornerRadius="10" Background="{DynamicResource CardBrush}"
+                  Visibility="{Binding HasAlts, Converter={x:Static ui:Converters.Visible}}">
+            <ItemsControl x:Name="AltsList" ItemsSource="{Binding Alts}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <v:CustomerAltRow CustomerID="{Binding DataContext.CustomerID, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Alt="{Binding Value}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+          <StackPanel x:Name="LinkedPanel" Margin="{Binding LinkedMargin}" Visibility="{Binding HasLinked, Converter={x:Static ui:Converters.Visible}}">
+            <TextBlock Text="Also in your ledger as" Style="{StaticResource Ui11_5}" Foreground="{DynamicResource LabelSecondaryBrush}" />
+            <ItemsControl x:Name="LinkedList" ItemsSource="{Binding Linked}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource PlainButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="LinkedClicked"
+                          ui:Ui.Help="{Binding Value.DisplayName, StringFormat=Open {0}: you saved a Steam account they share}"
+                          AutomationProperties.Name="{Binding Value.DisplayName}">
+                    <Border CornerRadius="7" Background="{DynamicResource TealFaintBrush}" Padding="8,4">
+                      <StackPanel Orientation="Horizontal">
+                        <v:CustomerInitial Customer="{Binding Value}" Size="20" Width="20" Height="20" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Value.DisplayName}" Style="{StaticResource Ui12_5Medium}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                   Margin="7,0,0,0" VerticalAlignment="Center" />
+                        <ui:SymbolIcon Symbol="chevron.right" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource LabelTertiaryBrush}"
+                                       Margin="7,0,0,0" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <!-- HStack(spacing: 14) { Add alt; Link a customer menu }.padding(.top, 2) -->
+          <StackPanel Orientation="Horizontal" Margin="{Binding AltButtonsMargin}">
+            <Button x:Name="AddAltButton" Style="{StaticResource PlainButton}" ui:Ui.Icon="plus" Content="Add alt" ui:UiFonts.Font="12"
+                    Foreground="{DynamicResource LinkBrush}" Click="AddAltClicked" />
+            <ui:MenuButton x:Name="LinkCustomerMenu" ShowsIndicator="False" ui:Ui.Icon="link" Content="Link a customer" ui:UiFonts.Font="12"
+                           Foreground="{DynamicResource LinkBrush}" Margin="14,0,0,0" ui:Ui.Help="Add another customer's Steam account as this one's alt"
+                           Visibility="{Binding HasLinkable, Converter={x:Static ui:Converters.Visible}}">
+              <ui:MenuButton.Menu>
+                <ContextMenu x:Name="LinkCustomerItems" ItemsSource="{Binding Linkable}" MenuItem.Click="LinkCustomerClicked">
+                  <!-- A TextBlock keeps an "_" in a customer's name from becoming an access key. -->
+                  <ContextMenu.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                  </ContextMenu.ItemTemplate>
+                </ContextMenu>
+              </ui:MenuButton.Menu>
+            </ui:MenuButton>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Context: notes in a card. TextEditor(...).frame(minHeight: 120).padding(8).background(card) -->
+        <TextBlock Text="Context" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,16,0,0" />
+        <Border x:Name="NotesCard" CornerRadius="10" Background="{DynamicResource CardBrush}" Padding="8" Margin="0,6,0,0">
+          <Grid MinHeight="120">
+            <TextBox x:Name="NotesField" Style="{StaticResource MultilineTextBox}" ui:UiFonts.Font="13" MinHeight="120" AutomationProperties.Name="Context"
+                     VerticalScrollBarVisibility="Disabled" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock x:Name="NotesPlaceholder" Text="What happened, what they asked for, how they pay, anything worth remembering" Style="{StaticResource Ui13}"
+                       Foreground="{DynamicResource LabelTertiaryBrush}" IsHitTestVisible="False" Padding="0,0,0,0"
+                       Visibility="{Binding HasNotes, Converter={x:Static ui:Converters.Collapsed}}" />
+          </Grid>
+        </Border>
+
+        <!-- Screenshots and files -->
+        <TextBlock Text="Screenshots and files" Style="{StaticResource Ui12Medium}" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,16,0,0" />
+        <StackPanel Margin="0,6,0,0">
+          <ItemsControl x:Name="AttachmentsList" ItemsSource="{Binding Attachments}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <v:CustomerAttachmentRow CustomerID="{Binding DataContext.CustomerID, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                         Attachment="{Binding Value}"
+                                         Remove="{Binding DataContext.RemoveFileAction, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                         Margin="0,0,0,6" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <!-- HStack(spacing: 8) { Add file; or paste … }.padding(.top, 2) -->
+          <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <Button x:Name="AddFileButton" Style="{StaticResource PlainButton}" ui:Ui.Icon="paperclip" Content="Add file" ui:UiFonts.Font="12"
+                    Foreground="{DynamicResource LinkBrush}" Click="AddFileClicked" />
+            <TextBlock Text="or paste a screenshot with Ctrl+V" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelTertiaryBrush}"
+                       Margin="8,0,0,0" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Divider().padding(.top, 4) -->
+        <Separator Margin="0,20,0,0" />
+        <Button x:Name="DeleteButton" Style="{StaticResource PlainButton}" ui:Ui.Icon="trash" Content="Delete customer" ui:UiFonts.Font="12"
+                Foreground="{DynamicResource RedTextBrush}" HorizontalAlignment="Left" Margin="0,16,0,0" Click="DeleteClicked" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</v:VaultView>

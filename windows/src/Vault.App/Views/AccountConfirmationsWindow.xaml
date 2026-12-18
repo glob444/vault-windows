@@ -1,0 +1,7 @@
+<v:VaultView x:Class="Vault.App.Views.AccountConfirmationsWindow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views">
+  <!-- Group { if model.unlocked { ConfirmationsView } else { LockedView().frame(width: 500, height: 460) } } -->
+  <ContentControl x:Name="Host" Focusable="False" IsTabStop="False" />
+</v:VaultView>
