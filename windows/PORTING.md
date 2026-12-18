@@ -48,6 +48,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File windows\scripts\agent-build.
 - Code that other people are writing at the same time is **not** in your snapshot. If you need a
   type that does not exist yet, your task description says what to do. Never write a stand-in for
   somebody else's type.
+- `-WorkingTree` (app phase) takes all of `windows/src` and `windows/tests` from the working tree instead,
+  so you build against what everybody has written so far. Use it when your task says your code and other
+  people's are written at the same time and call each other. A build error in a file you do not own then
+  usually means its owner is in the middle of an edit: build again a few minutes later, and message the
+  owner (by the thread title in your task) only if it stays broken. Keep your own files compiling at every
+  save where you can: write whole members, not half of one.
 
 Edit only the files your task gives you. Everything else is read-only for you, including the csproj
 files. If you need a NuGet package or a change in a shared file, say so in your report instead.

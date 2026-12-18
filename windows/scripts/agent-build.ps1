@@ -24,7 +24,11 @@ param(
     # What to build when -Test is not given.
     [string]$Build = "windows/Vault.sln",
     # Only prepare the snapshot and print its path.
-    [switch]$PrepareOnly
+    [switch]$PrepareOnly,
+    # Take ALL of windows/src and windows/tests from the working tree, not only what you own: for work
+    # that depends on code other people have not committed yet. Their half-written edits come along, so a
+    # build error in a file you do not own usually means: try again in a few minutes.
+    [switch]$WorkingTree
 )
 $ErrorActionPreference = 'Stop'
 if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$') { throw "Bad -Name '$Name'." }
@@ -83,6 +87,10 @@ foreach ($path in $Own) {
             throw "These files are ignored by .gitignore and can never be committed. Rename them or their folder:`n  " + ($ignored -join "`n  ")
         }
     }
+}
+
+if ($WorkingTree) {
+    $Own = @('windows/src', 'windows/tests') + @($Own | Where-Object { $_ -notmatch '^windows/(src|tests)(/|$)' })
 }
 
 # 3. Snapshot = HEAD, minus what you own, plus your working-tree copy of it.
