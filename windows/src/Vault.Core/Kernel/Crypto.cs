@@ -36,6 +36,9 @@ public sealed class SymmetricKey : IDisposable, IEquatable<SymmetricKey>
     /// <summary><c>withUnsafeBytes { Data($0) }</c>: a copy the caller must erase.</summary>
     public byte[] ToArray() => Span.ToArray();
 
+    // No finalizer on purpose. A finalizer may run while a span taken from `Span` is still in use (the
+    // span keeps the array alive, not this object), and would then zero the key in the middle of an
+    // encryption. Owners dispose their keys explicitly.
     public void Dispose()
     {
         CryptographicOperations.ZeroMemory(bytes);
