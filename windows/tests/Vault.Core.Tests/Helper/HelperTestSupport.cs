@@ -1,18 +1,103 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Vault.Core.Tests;
 
 /// <summary>
 /// Every test that starts the private node.exe is in this collection, so they run one at a time and each can
 /// check, when it ends, that no helper process is left.
+/// <para>
+/// Some of these tests were ported with short limits (5 seconds for a start of the real login.cjs or worker.cjs).
+/// <see cref="HelperWarmUp"/> loads both real scripts once before the first test of the collection, so that those
+/// limits never measure the first start after a build (4.7 to 6.8 seconds on the development PC, against 0.8 to
+/// 0.9 afterwards). The collection still runs beside the other collections: with the rest of this project running
+/// in parallel the slowest of 45 starts of the real scripts took 1.74 seconds, and 2.56 with two copies of the
+/// project running (Platform README, "Start times of the helper"), so the load of the other tests is not what the
+/// limits are at risk from. Should that change, add
+/// <c>DisableParallelization = true</c> here: xUnit then runs this collection after all the others.
+/// </para>
 /// </summary>
 [CollectionDefinition(Name)]
-public sealed class HelperCollection
+public sealed class HelperCollection : ICollectionFixture<HelperWarmUp>
 {
     public const string Name = "Helper";
+}
+
+/// <summary>
+/// Loads the real login.cjs and worker.cjs once, exactly as Vault starts them (NodeHelperProcess: the same token,
+/// job, Node switches and relay), before the first test of <see cref="HelperCollection"/>.
+/// <para>
+/// The first start after a build or a copy is slow for reasons that have nothing to do with the code under test:
+/// Windows opens the scripts' folder to the helper once (an access entry spread over the roughly 4,500 files of
+/// node_modules), and the antivirus reads node.exe and every module the first time they are opened. Each script
+/// requires some hundreds of files. The tests that load the real scripts have limits of 5 seconds, ported from
+/// Swift, which a first start can exceed on a slow or busy PC. This start has a generous limit instead; and when
+/// even that is not enough, every test of the collection fails with the message below instead of with a timeout
+/// that says nothing.
+/// </para>
+/// </summary>
+public sealed class HelperWarmUp : IAsyncLifetime
+{
+    /// <summary>The limit for one first start: far above anything measured (see the Platform README).</summary>
+    public static readonly TimeSpan WarmUpLimit = TimeSpan.FromMinutes(3);
+
+    /// <summary>How long the first start of each script took, until its answer.</summary>
+    public TimeSpan Login { get; private set; }
+
+    public TimeSpan Worker { get; private set; }
+
+    public async Task InitializeAsync()
+    {
+        // Requests both scripts refuse before they do anything: nothing is signed in, nothing leaves the PC.
+        Login = await LoadAsync("login.cjs", new JsonObject
+        {
+            ["operation"] = "login", ["login"] = "", ["password"] = "", ["code"] = "", ["steamID"] = "76561198000000000",
+        });
+        Worker = await LoadAsync("worker.cjs", new JsonObject { ["operation"] = "invalid" });
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static async Task<TimeSpan> LoadAsync(string name, JsonObject request)
+    {
+        var elapsed = TimeSpan.Zero;
+        await HelperTestSupport.OnMainActor(async () =>
+        {
+            var script = HelperTestSupport.UtilityScript(name);
+            var answered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clock = Stopwatch.StartNew();
+            using var helper = new NodeHelperProcess(HelperTestSupport.Runtime, script,
+                receive: data => { _ = answered.TrySetResult(Encoding.UTF8.GetString(data)); },
+                stopped: () => { _ = stopped.TrySetResult(); });
+            helper.Send(request);
+            // The answer, or the end of the helper followed by whatever it still had to say, or the limit.
+            var limit = Task.Delay(WarmUpLimit);
+            if (await Task.WhenAny(answered.Task, stopped.Task, limit) == stopped.Task)
+                _ = await Task.WhenAny(answered.Task, Task.Delay(TimeSpan.FromSeconds(1)));
+            elapsed = clock.Elapsed;
+            var running = helper.IsRunning;
+            helper.Cancel();
+            if (!answered.Task.IsCompleted)
+            {
+                Assert.Fail($"Warm-up of the helper tests: the real {name} gave no answer under the helper's sandbox after {elapsed.TotalSeconds:0.0} s "
+                    + (running
+                        ? $"(node.exe was still running; the limit is {WarmUpLimit.TotalSeconds:0} s). The PC is too slow or too busy for the helper tests."
+                        : "(node.exe ended without a word: it could not start under the sandbox, or could not read its script; see "
+                          + "\"What Node needs to start\" in src\\Vault.Core\\Platform\\README.md).")
+                    + " The tests that load the real script have limits of 5 seconds and would fail for the same reason.");
+            }
+            var answer = await answered.Task;
+            Assert.True(answer.Contains("\"error\"", StringComparison.Ordinal) && answer.Contains("INVALID_REQUEST", StringComparison.Ordinal),
+                $"Warm-up of the helper tests: the real {name} answered a request it must refuse with something else ({answer.Length} bytes).");
+        });
+        await HelperTestSupport.AssertNoHelperLeftAsync();
+        return elapsed;
+    }
 }
 
 /// <summary>Helpers shared by the tests in this folder.</summary>

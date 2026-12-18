@@ -7,7 +7,8 @@ Everything in the Swift code that calls POSIX or macOS directly (`open`, `fsync`
 `AccountBrowser`, `BrowserBridge`) call this layer and nothing below it.
 
 All types are `internal` in namespace `Vault.Core`; the app and the test projects see them.
-Tests: `tests/Vault.Core.Tests/Platform` (130 tests, every class name starts with `Platform`; they need `node.exe` on the PATH and Windows PowerShell).
+Tests: `tests/Vault.Core.Tests/Platform` (143 tests, every class name starts with `Platform`; they need the private Node runtime
+`.build\tf2-runtime\node.exe` (Node 24, the one Vault ships: `scripts\prepare-tf2.ps1`) and Windows PowerShell).
 
 ## Rules that hold for every type
 
@@ -107,9 +108,11 @@ This exact sequence, with the staged handle open throughout as in Swift, is a te
 | `bool IsOwnedByCurrentUser(path)` | True when the owner is the user. When Vault runs elevated Windows makes Administrators the owner of new files; that is accepted too, and only then. The path itself is checked, not a link's target. | Throws when missing. |
 | `void RestrictToCurrentUser(path)` | Protected access list with one entry: the user, full control (inherited by everything inside a folder, now and later). SYSTEM and Administrators are **not** added. No-op when already exact. Refuses a link. | Members of Administrators can still take ownership; nothing without a different account can prevent that. Backup software running as SYSTEM cannot read the file. |
 | `bool IsRestrictedToCurrentUser(path)` | True when every entry of the access list, inherited ones included, allows the user and nobody else. False for a link. | Throws when missing. |
-| `void AllowLowIntegrityWrites(path)` | Sets the "low" mandatory label (inherited): a low-integrity child may write there if the access list lets it. | Refuses a link. |
-| `void DenyLowIntegrityAccess(path)` | Medium label with no-read-up, no-write-up, no-execute-up (inherited, existing content included): low-integrity processes cannot read, list, write or run anything there. Ordinary programs are unaffected. | Do not put it on a folder a browser's sandboxed processes must reach (a Chrome profile). Refuses a link. |
-| `void AllowRestrictedAccess(path, write = false)` | Adds one entry for the RESTRICTED identity: read and execute, or modify. Only children started with `RestrictedToken` gain anything. Existing entries are kept; calling twice adds nothing. Refuses a link. | Fails with `IsAccessDenied` in a folder the user may not change (for example under `Program Files`, where it is not needed: Users can read there). |
+| `void AllowLowIntegrityWrites(path)` | Sets the "low" mandatory label (inherited): a low-integrity child may write there if the access list lets it. | A child with the restricted token still cannot (nothing grants it write access). Refuses a link. |
+| `void DenyLowIntegrityAccess(path)` | Medium label with no-read-up, no-write-up, no-execute-up, inherited by everything in a folder, now and later: low-integrity processes cannot read, list, write or run anything there, whatever the access list says. Ordinary programs are unaffected. Costs one read and changes nothing when the item already carries exactly this label. See "Protecting Vault's data folder". | **A file or folder moved in from outside the tree keeps its own (missing) label** until this is called on it. Do not put it on a folder a browser's sandboxed processes must reach (a Chrome profile). Refuses a link. |
+| `void AllowLowIntegrityReads(path)` | Takes a folder (or file) out of the protection a folder above hands down: its own label, medium with no-write-up only (what an unlabelled item has anyway), inherited by everything inside. Wins over the label from above in either order of the calls, and when the label above is set anew (tested). No-op when already exact. | For the folder with the Chrome profiles only. Low-integrity processes can then read there what the access list lets them read; they still cannot write. Refuses a link. |
+| `bool IsLowIntegrityAccessDenied(path)` | True when a label of medium or higher with all three "no ... up" rules applies to the item, whether its own or inherited. False for a link. | Throws when missing. |
+| `void AllowRestrictedAccess(path)` | Adds one entry for the built-in Users group: read and execute, inherited by everything in a folder. This is what opens a file or folder to a child started with `RestrictedToken` (Users is the one identity such a child holds both as a group and as a restricting SID). Existing entries are kept. Opens with read access first and changes nothing when Users can already read (always under `Program Files`, and on every call after the first). Refuses a link. | **Every local account can then read the item**: use it for programs and scripts, never for user data, and never on the vault folder. Read-only: there is no way to let such a child write. The first call on a folder rewrites the access list of everything inside (1.1 s for the 4,450 files of `TF2Utility`). Fails with `IsAccessDenied` where the user may not change the access list and Users cannot read. |
 
 ### Rename and open files
 
@@ -164,7 +167,7 @@ the mode (the bridge's files, disposable test vaults).
 ## CredentialStore, StoredCredential
 
 ```csharp
-using (var stored = CredentialStore.Read(target))            // null: not found
+using (var stored = CredentialStore.Read(target))            // null: not found (confirmed, see below)
 {
     if (stored is not null) Use(stored.Secret);              // erased when disposed
 }
@@ -172,25 +175,80 @@ CredentialStore.Write(target, keyBytes, userName: "master-key", comment: "Vault"
 bool removed = CredentialStore.Delete(target);               // false: there was none
 ```
 
+**The guarantee, in one paragraph.** A credential that exists is returned by the first call
+to Windows (measured: under 10 ms). "Not found" is returned only after Windows said so at
+eight looks spread over a quarter of a second (0.31 s by the clock). A create-only `Write`
+writes only after that same confirmation, under the lock, and returns only when the secret can
+be read back. `Delete` returns only when the credential has stayed away for the same time, and
+deletes it again if it comes back. None of this trusts a single answer of Credential Manager,
+for the reasons measured below.
+
 - One generic credential per target name, `CRED_PERSIST_LOCAL_MACHINE` (stays on this PC, does
   not roam). Target names are compared without regard to case by Windows.
 - `Read`: the secret is copied into a pinned array (never moved or copied by the garbage
   collector); the system's buffer is erased before `CredFree`. `StoredCredential.Dispose`
   erases the array. `UserName`, `Comment`, `LastWritten` are not secret.
 - `Write(..., overwrite: false)` never replaces: `IsAlreadyExists` (the `errSecDuplicateItem`
-  case). Windows itself has no "create only", so the check and the write run under a named
-  mutex shared by all processes of the session that use this class; twelve concurrent
+  case). Windows itself has no "create only", so the confirmed check and the write run under a
+  named mutex shared by all processes of the session that use this class; twelve concurrent
   creators give exactly one winner (tested). A program that calls `CredWrite` directly is not
-  held back by that mutex.
+  held back by that mutex; if one stores other bytes under the name at the same moment, the
+  read-back sees it and the call fails (`IsAlreadyExists` for create-only, error 1237
+  otherwise), so the caller never goes on believing that its own secret is the stored one.
+  A write that cannot be read back within a second fails with error 1460.
+- `Delete` fails with error 1237 when the credential has come back five times.
+- `FindTargets(prefix)`: the names of the generic credentials starting with the prefix, by one
+  `CredEnumerate`. For tests and clean-up only: a single look, so an empty answer proves nothing.
 - Limits (measured; one less than the documented constants, which count the terminator):
   secret 1..2560 bytes (`MaximumSecretLength`), target 32766 characters, user name 512,
   comment 255. Violations are `ArgumentException` before anything is stored.
 - **Weaker than the Keychain:** any program running as the user can read the credential;
   there is no per-application access list and no user-presence prompt. Low integrity does
-  not hide it either (tested with `cmdkey`); only a restricted token does, see
-  `SandboxedProcess`. The data is encrypted with the user's logon secret (DPAPI), so another
+  not hide it either (tested with `cmdkey`); only a restricted token does (tested with `cmdkey`
+  under the helper's exact confinement), see `SandboxedProcess`. The data is encrypted with the user's logon secret (DPAPI), so another
   user or an offline copy of the disk cannot read it without the user's password.
-- Tests must use random target names and delete them; never `local.vault`.
+- Tests must use random target names, never `local.vault`, write a handful of entries at
+  most, and remove them with `PlatformTestSupport.RemoveCredential` (it deletes, checks by
+  enumeration, repeats, and fails the test if the entry cannot be removed).
+
+### What Credential Manager really guarantees (measured; do not repeat the experiment)
+
+On the development PC (Windows 11 build 26300, User Account Control off, so every process of
+the user has the same token and `klist sessions` shows a single logon session: different
+elevation is **not** involved), four processes at once each looped for 20 seconds over fresh,
+unique target names: read (absent), `CredWrite`, `CredRead`, create-only write (must be
+refused), `CredRead`, `CredDelete`, `CredRead`. About 104,000 calls in all.
+
+| Observed | Details |
+|---|---|
+| "Not found" for a credential that exists | Right after its own successful `CredWrite`, a process got `ERROR_NOT_FOUND` (1168) from `CredRead` **and** from `CredEnumerate` with the name as filter (so enumeration is no confirmation). Repeated looks found it 5 ms later early in the run, and between 20 and 100 ms later when the store had grown to some hundreds of entries. Never longer than that in this run. |
+| A create-only write over an existing credential | The consequence with the old code: its check read "not found", it wrote, and the first secret was gone. |
+| `CredDelete` answers "not found" for a credential that exists | The credential stayed. |
+| Deletes that reported success and did not hold | The loops deleted everything they created and about ten deletes reported failure, yet about 1,800 credential files were left in `%LOCALAPPDATA%\Microsoft\Credentials`. |
+| The store fills up | With about 1,000 credentials listed, every `CredWrite` of every program failed with `ERROR_NOT_ENOUGH_MEMORY` (8) until the leftovers were deleted, which took 0.6 s per credential at that size. |
+| One process alone | 5,000 calls, no anomaly. Two copies of this test project started together: one `Read` returned null right after a successful `Write` (`PlatformCredentialStoreTests`), which is how the fault first showed. |
+| With this class as it is now | Four processes, 240 calls on eight fixed names: no anomaly, nothing left behind. A create takes 0.32 s, a read of an existing credential 0 to 7 ms, a delete 0.31 s, a read of an absent one 0.31 s. |
+
+Not measured: whether `CRED_PERSIST_ENTERPRISE` behaves differently (it would let the key
+roam to other PCs, which Vault must not do, and a comparison needs the same thousands of calls
+on the user's real store); a second logon session of the same user (none can be made on this
+PC); other Windows builds. The cause inside Windows is not known; the pattern (wrong answers
+for milliseconds, only with several processes, longer with more entries) fits a store that is
+re-read as a whole when another process changes it.
+
+What follows for the callers:
+
+- **The window is a judgement, not a proof.** 250 ms is two and a half times the longest gap
+  seen. Windows offers no call that creates only if absent, so no caller can do better than
+  look repeatedly; a credential hidden for longer than the window would still be overwritten
+  by a create-only write. `VaultStorage.Open` already refuses to create a key when vault files
+  exist, which is the stronger guard for the master key.
+- **A missing master key must never be acted on automatically.** `Read` returning null now
+  means "absent at eight looks", but the app should still treat "vault files exist, key not
+  found" as something to try again, and offer recovery or reset only on the user's request.
+- **Never hammer the real store from tests.** The tests of the behaviour above run against a
+  store in memory that gives the measured wrong answers (`UnreliableStore` in
+  `PlatformCredentialStoreTests`).
 
 ---
 
@@ -213,8 +271,9 @@ var environment = ChildEnvironment.FromCurrent(ChildEnvironment.DesktopNames,
 - **cmd.exe and batch files do not parse this way.** Never build a `cmd /c` line with it from
   values you do not control.
 - `ChildEnvironment.SystemNames` (`SystemRoot`, `windir`, `SystemDrive`) is the least a
-  Windows program needs: without `SystemRoot`, sockets and crypto fail. The Swift helper runs
-  with an empty environment; on Windows give it `FromCurrent(SystemNames)`.
+  Windows program needs: without `SystemRoot`, sockets and crypto fail, and Node 24 does not
+  start at all (it aborts with `Assertion failed: ncrypto::CSPRNG(nullptr, 0)`; tested). The
+  Swift helper runs with an empty environment; on Windows give it `FromCurrent(SystemNames)`.
 - `ChildEnvironment.DesktopNames` is the counterpart of the Swift list
   `HOME, USER, LOGNAME, TMPDIR, PATH, LANG, LC_ALL` for Chrome.
 - `FromCurrent(names, extra)` copies those of Vault's variables that are set and adds `extra`
@@ -228,7 +287,8 @@ var environment = ChildEnvironment.FromCurrent(ChildEnvironment.DesktopNames,
 ## SandboxedProcess, SandboxedProcessOptions, UserInterfaceRestriction
 
 ```csharp
-PlatformFiles.AllowRestrictedAccess(scriptFolder);                 // once; see "What Node needs"
+PlatformFiles.AllowRestrictedAccess(nodePath);                     // see "What Node needs"
+PlatformFiles.AllowRestrictedAccess(scriptFolder);
 using var helper = SandboxedProcess.Start(new SandboxedProcessOptions
 {
     Executable = nodePath,
@@ -249,8 +309,9 @@ int exitCode = await helper.Exited;
 
 **Members:** `ProcessId`, `Identity`, `UserInterfaceRestricted`, `StandardInput`,
 `StandardOutput`, `StandardError` (null when discarded), `Exited`, `IsRunning`,
-`TryWriteStandardInput`, `CloseStandardInput`, `Kill`, `Dispose`; constants `KilledExitCode`
-(-1) and `PipeBufferSize` (65536).
+`TryWriteStandardInput`, `CloseStandardInput`, `Kill`, `Dispose`, `QueryJobLimits` (the job's
+limits as Windows reports them, for tests); constants `KilledExitCode` (-1) and
+`PipeBufferSize` (65536).
 
 Guarantees:
 
@@ -280,47 +341,198 @@ Guarantees:
 
 ### Exactly what the confinement stops, and what it does not
 
+Every line marked "tested" is tried by the real `node.exe` 24 under the real options, and
+where it matters also by a plain Win32 tool of Windows (`cmdkey.exe`, `reg.exe`) started in
+Node's place, so that the refusal is shown to be Windows' and not Node's
+(`PlatformSandboxedProcessTests`, and `HelperConfinementTests` for the helper's exact options).
+
 | Setting | Stops | Does not stop |
 |---|---|---|
-| Job, always | Outliving Vault. Crash dialogs (the child just ends). | |
-| `SingleProcess` | Starting any other process directly (the second `CreateProcess` fails; tested with Node's `spawn`). | Asking a system service to start one (Task Scheduler, WMI, COM servers). The restricted token closes most of those doors, not provably all. |
-| `LowIntegrity` | Tested: writing, appending, deleting, renaming or creating anything in the user's folders, except where a folder is labelled low (`%USERPROFILE%\AppData\LocalLow`, and folders marked with `AllowLowIntegrityWrites`). By the design of Windows, not tested here: writing the user's registry, opening Vault or any normal program for memory access, injecting into them, sending them window messages that change state. | **Reading**: a low-integrity process reads every file the user can read, and sees the user's Credential Manager entries (both tested). Network access of any kind. |
-| `RestrictedToken` | Tested: reading or listing the user's files and profile, writing anywhere (LocalLow included) except where both grants below were given, **seeing the user's stored credentials**. What it can open: what Windows opens to Everyone/Users (system folders, `Program Files`) and what was granted with `AllowRestrictedAccess`. All privileges are removed as well. | Network access (a loopback connection is tested to work). Reading world-readable files. Reading the user's registry hive (Windows grants RESTRICTED read access there). |
-| `UserInterface` | Tested: reading the clipboard, using other programs' window handles. Per the Windows documentation also: writing the clipboard, global atoms, display settings, system parameters, logging off or shutting down, other desktops. | Nothing more. **Not available when Vault itself runs inside a job** (some launchers, CI runners and debuggers do that): Windows refuses these limits on a nested job. `WhenAvailable` then starts without them and `UserInterfaceRestricted` is false; `Required` throws error 50. |
+| Job, always | Outliving Vault (kill on close). Crash dialogs (the child just ends). Leaving the job: neither breakaway flag is set (read back from Windows in a test). | |
+| `SingleProcess` | Starting any other process directly: the job holds one process, the second `CreateProcess` fails (tested with Node's `spawn` of itself and of a system tool, with a control that starts both when the limit is lifted). | Asking a system service to start one (Task Scheduler, WMI, COM servers). The restricted token closes most of those doors, not provably all. |
+| `LowIntegrity` | Tested: writing, appending, deleting, renaming or creating anything in the user's folders, except where a folder is labelled low (`%USERPROFILE%\AppData\LocalLow`, and folders marked with `AllowLowIntegrityWrites`); writing the user's registry; opening Vault (or any normal program) with the right to end it; reading anything in a folder protected with `DenyLowIntegrityAccess`. By the design of Windows, not tested here: injecting into normal programs, sending them window messages that change state. | **Reading**: a low-integrity process reads every file the user can read, lists the user's registry, and sees the user's Credential Manager entries (all tested). It can open another low-integrity process of the user (tested). Network access of any kind. |
+| `RestrictedToken` | Tested: reading, listing or even examining (`stat`) the user's files and folders: the profile, `AppData\Local` and `Roaming`, Documents, the temporary folder; reading or writing the user's registry hive; **listing or reading the user's stored credentials**; writing anywhere at all: its own folder, `LocalLow`, `ProgramData`, `%SystemRoot%\Temp`, a folder opened with `AllowRestrictedAccess` and labelled low; opening Vault, or another sandboxed child, as a process. All privileges but the one for walking folders are removed, and the Administrators group is switched off also when Vault runs elevated (read back from the token in a test). | Network access (a loopback connection is tested to work). Reading what Windows opens to every local account: the system folders, `Program Files`, `HKEY_LOCAL_MACHINE`, and what was opened with `AllowRestrictedAccess` (tested: `win.ini` and such a folder are readable). |
+| `UserInterface` | Tested: reading the clipboard, using other programs' window handles. Per the Windows documentation also: writing the clipboard, global atoms, display settings, system parameters, logging off or shutting down, other desktops (all eight limits are read back from Windows in a test). | Nothing more. **Not available when Vault itself runs inside a job** (some launchers, CI runners and debuggers do that): Windows refuses these limits on a nested job. `WhenAvailable` then starts without them and `UserInterfaceRestricted` is false; `Required` throws error 50. |
 
-Compared with the macOS profile (`deny default`, read only Node, the script folder and system
-libraries, connect only to `localhost:<relay port>`, no writes at all):
+Nothing more can be had from the job: it already has the one-process limit, kill on close, "die
+on unhandled exception", no breakaway and every user-interface limit there is. Process
+mitigation policies (no child processes, no extension points, only signed images) were looked
+at and not added: the job already stops child processes, and the others are untested with
+Node. They would be a further layer, not a replacement.
 
-- **Network is not confined at all.** The helper can connect anywhere, not only to the relay.
-  Nothing short of an AppContainer (which cannot reach a loopback server without an
-  administrator's exemption) or a firewall rule (administrator) would stop it.
-- With the defaults, file reads are confined about as on macOS; world-readable files outside
-  the system folders remain readable.
-- Writes: the profile's `AppData\LocalLow` folder is writable for any low-integrity process.
-  With `RestrictedToken` it is not (tested), so the default child can write only where both
-  `AllowRestrictedAccess(path, write: true)` and `AllowLowIntegrityWrites(path)` were applied.
-- Add `PlatformFiles.DenyLowIntegrityAccess(vaultFolder)` as a second lock on the vault
-  folder: it holds even for a child started without the restricted token.
+### The restricted token, part by part
+
+`CreateRestrictedToken` on a copy of Vault's own token; no administrator rights are needed.
+Windows checks every access of such a child twice, once as usual and once against the
+"restricting" identities, and both checks must pass.
+
+| Part | What it is for |
+|---|---|
+| All privileges removed (`DISABLE_MAX_PRIVILEGE`) | Only "bypass traverse checking" is left, which every program has and which lets the child reach its script folder through folders it cannot list. |
+| Administrators: deny only | The child never acts as an administrator, also when Vault was started elevated. |
+| **The user's own identity: deny only** | Closes, in the ordinary check, everything that is granted to the user alone: the profile, `HKEY_CURRENT_USER`, the user's other processes. Without this the registry hive stays readable, because Windows grants the RESTRICTED identity read access there (measured: `reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run` listed the entries under the earlier token, and is refused now). Kept enabled only for a token without a logon-session identity (none is known among a user's own programs), which would otherwise have nothing for the default access list. |
+| Restricting identity: Users | The system libraries and `Program Files` are open to this group. Without it no program starts (status `0xC0000135`, a library not found). It is also the identity `AllowRestrictedAccess` grants to. |
+| Restricting identity: RESTRICTED | Without it no program starts either (`0xC0000022`, access denied; with Everyone in its place `0xC0000142`). Which object needs it was not identified. |
+| Restricting identity: one made up for this child (`S-1-0-<128 random bits>`) | Names the child in its default access list (next line) without naming anything else: no access list anywhere contains it. Because it is new for every child, one sandboxed child cannot open another (tested). |
+| Default access list: the logon session, SYSTEM, the made-up identity | Windows stamps this list on the child's own process, threads and token and on what the child creates. The logon session passes the ordinary check, the made-up identity the restricting one. **This is what lets Node 24 start**, see below. Administrators and the user are not named. |
+| Low integrity level | The second, independent barrier against writing, and the one `DenyLowIntegrityAccess` relies on. |
+
+Left out on purpose, though the earlier token had them in the restricting list: **Everyone**
+(Node does not need it, and with it the child could read every file that names Everyone:
+tested with such a folder, which is now closed) and **the logon session** (not needed; Windows
+names it in the access lists of the session's own objects, such as the window station and the
+desktop). Package
+(AppContainer) identities cannot be used here: `CreateRestrictedToken` refuses them (error 87).
+
+Against the alternative of low integrity alone (`RestrictedToken = false`), measured with the
+same programs: low integrity alone reads the whole profile and every file of the user, lists
+`HKEY_CURRENT_USER`, lists the Credential Manager entries, writes in `AppData\LocalLow` and can
+open the user's other low-integrity processes. The restricted token refuses each of these, and
+nothing was found that it opens and low integrity alone does not. The restricted token is
+therefore the default and what the helper runs with.
+
+### Compared with the macOS profile
+
+The Swift helper runs under `sandbox-exec` with: `deny default`; read Node, the script folder,
+`/usr/lib`, `/System/Library`; examine (not read) any file; connect only to
+`localhost:<relay port>`; no inbound connections; no writes; execute only Node itself.
+`NodeHelperProcess` adds Node's own permission model (`--permission --allow-fs-read=<script
+folder>`) on top of the Windows confinement; the last column says what that layer adds.
+
+| | macOS profile | Windows (operating system) | Node's permission model on top |
+|---|---|---|---|
+| Read the user's files (profile, documents, other programs' data, Vault's data folder) | Refused; names, sizes and dates are visible | Refused, examining included (tested) | Refused |
+| Read Vault's data folder | Refused | Refused twice: by the token, and by `DenyLowIntegrityAccess` even for a child without the restricted token (tested) | Refused |
+| Read what every local account may read (Windows folders, `Program Files`, parts of `ProgramData`, `HKEY_LOCAL_MACHINE`) | Only the system libraries | **Allowed** (tested: `win.ini`) | Refused for files (tested); the registry is not reachable from Node's API |
+| Write a file anywhere | Refused | Refused everywhere (tested, list above) | Refused |
+| The user's stored secrets (Keychain / Credential Manager) | Refused | Not visible (tested with `cmdkey.exe` and a credential made by the test) | No API |
+| The user's settings (`HKEY_CURRENT_USER`) | Refused | Read and write refused (tested with `reg.exe`) | No API |
+| Start a program | Only Node itself | None at all (tested) | Refused (tested) |
+| Open Vault or another helper as a process | Refused | Refused (tested) | |
+| Clipboard, other programs' windows | Refused | Refused (tested, when Vault is not itself in a job) | |
+| **Connect to the network** | **Only the relay's loopback port** | **Not confined** (tested: another loopback port answers) | Not confined (Node 24 has no network permission) |
+| Accept connections | Refused | Not confined by this layer | Not confined |
+| Outlive Vault | Vault stops it | Impossible: the job ends with Vault, a crash included | |
+
+**Weaker than macOS**, plainly:
+
+- **The network is not confined at all.** The helper can connect to anything the user can,
+  not only to the relay. What was tried or ruled out: Windows has no per-process network rule
+  without administrator rights (a Windows Firewall or WFP rule needs them); an AppContainer
+  would cut the network, but it cannot reach a loopback server without an administrator's
+  loopback exemption, and the relay is a loopback server; AppContainer identities cannot be
+  added to a restricted token (`CreateRestrictedToken` refuses them); Node 24 has no switch
+  for it. What remains is what the Swift code also relies on: the helper is given no proxy
+  credentials, and the relay admits only the Steam hosts.
+- **Files that every local account may read stay readable to the operating system.** For the
+  helper Node's permission model closes them (tested), but that is Node's promise, not
+  Windows'. Nothing of the user's is in that set.
+- **The helper's own files are readable by the other accounts of the PC** where they are
+  installed inside the profile, because `AllowRestrictedAccess` grants the Users group. They
+  are the same for every installation and hold no secret; under `Program Files` this is the
+  normal state.
+
+Stronger than macOS: a file's existence, size and dates cannot be examined either; no program
+at all can be started; the helper cannot outlive Vault.
+
+### Protecting Vault's data folder
+
+The restricted token already keeps the helper out of `%LOCALAPPDATA%\Vault`. The label is the
+second lock: it holds for any low-integrity process, also for a child started without the
+restricted token and for other programs' sandboxed processes (a browser's renderer). The app
+must make exactly these calls:
+
+1. **At every start, once the data folder exists and before the first helper or browser is
+   started** (`VaultStore`, right after it creates or finds its folder):
+   `PlatformFiles.DenyLowIntegrityAccess(dataFolder)`. The first call labels the folder and
+   everything in it; every later call reads one label and returns.
+2. **Right after it, when the folder with the Chrome profiles exists** (`<data folder>\Browser`
+   in the Swift layout), and again whenever that folder is created:
+   `PlatformFiles.AllowLowIntegrityReads(browserFolder)`. Chrome's sandboxed processes run at
+   low integrity or below and must reach the profile; without this call the profile inherits
+   the protection. The order of the two calls does not matter and repeating them is free
+   (tested, also with a real low-integrity process, which then reads the folder taken out,
+   cannot write there, and is kept out of the rest).
+3. **After moving a file or folder into the data folder from outside** (restoring a backup
+   that was written elsewhere, importing by `MoveFile`): `DenyLowIntegrityAccess(movedItem)`.
+   Windows keeps the labels of what it moves, so such an item arrives unprotected, and call 1
+   does not repair it because the folder itself is already labelled. Better: create or copy
+   inside the tree, as `AtomicFileWriter` does. A copy is a new file and inherits.
+
+Nothing else is needed: files and folders created inside inherit the label however they are
+created, also with an access list of their own (`CreateExclusive(currentUserOnly: true)`), and
+it stays through `Rename` over an existing file, `CreateHardLink`, `RenameNoReplace`,
+`Exchange` and `RestrictToCurrentUser` (test
+`DenyLowIntegrityAccessCoversATreeThroughEveryWayVaultWritesItsFiles`; the staged file of
+`AtomicFileWriter` must be created inside the tree, as it is). `IsLowIntegrityAccessDenied`
+lets the app or a test verify any item. **Never call `AllowRestrictedAccess` on the data
+folder or anything in it.**
 
 ### What Node needs to start with the default options
 
-Measured with Node 20 (test `RestrictedChildReachesOnlyWhatWasOpenedToIt` and the helper in
-`PlatformTestSupport.StartNode`):
+Measured with the private Node 24.20.0 (`PlatformTestSupport.StartNode`,
+`RestrictedChildReachesOnlyWhatWasOpenedToIt`, `ChildRunsWithAnEmptyEnvironment`):
 
-1. `PlatformFiles.AllowRestrictedAccess(scriptFolder)` (the folder with the script and its
-   `node_modules`). Without it: "Cannot find module". Do the same for the folder of `node.exe`
-   if it is inside the user's profile; not needed (and not possible) under `Program Files`.
-2. The switches `--preserve-symlinks --preserve-symlinks-main` before the script. Without
+1. **A token the child can open itself.** Node 24's OpenSSL (3.5) gets its random seed
+   through `CryptAcquireContext`, and that call opens the process's own token. Windows builds
+   the access list of a new process's token from the *default access list* of the token it
+   was started with. When Vault runs elevated, or on a PC with User Account Control switched
+   off, that list names the user, Administrators and SYSTEM, and none of them passes the
+   restricting check: the child could not open its own token, `CryptAcquireContext` failed
+   with "access denied" (5), OpenSSL had no seed and Node aborted before running any script
+   with `Assertion failed: ncrypto::CSPRNG(nullptr, 0)`. Observed, not guessed: under the
+   earlier token every other random source worked (`ProcessPrng`, `RtlGenRandom`,
+   `BCryptGenRandom`), `OpenProcessToken` on the child itself failed with 5, and granting the
+   single right `TOKEN_QUERY` on the child's token to one restricting identity made Node 24
+   start, while the same grant on its process or threads did not. Started from a standard
+   user's token (simulated), the earlier token worked, because there the default list names
+   the logon session. Node 20 never failed: its OpenSSL uses `BCryptGenRandom`, which opens
+   nothing. `SandboxedProcess` now sets the default access list itself (table above), so the
+   child can open its own token wherever Vault runs.
+2. `Environment = ChildEnvironment.FromCurrent(ChildEnvironment.SystemNames)`. Without
+   `SystemRoot` Node 24 fails with the same assertion whatever the token is (tested; the
+   reason inside Windows was not traced further). A loopback TCP connection works (tested).
+   `os.tmpdir()` is `C:\WINDOWS\temp`, where the child cannot write; it has no writable place.
+3. `PlatformFiles.AllowRestrictedAccess(scriptFolder)` (the folder with the script and its
+   `node_modules`) and `AllowRestrictedAccess(nodePath)`. Without the first: "Cannot find
+   module". Under `Program Files` both calls change nothing and cost one read each. Inside the
+   profile the first call on the script folder rewrites the access list of every file in it:
+   1.1 s for `TF2Utility` (4,450 files) on the development PC. `NodeHelperProcess` makes both
+   calls before every start, so that first start pays for it on the calling thread; an
+   installer or the app's start-up can make the same calls earlier, off the user-interface
+   thread.
+4. The switches `--preserve-symlinks --preserve-symlinks-main` before the script. Without
    them Node examines every folder above the script to resolve links and fails with
    `EPERM ... lstat 'C:\Users\<name>'`, because those folders are closed to it.
-3. `Environment = ChildEnvironment.FromCurrent(ChildEnvironment.SystemNames)`. A loopback TCP
-   connection then works (tested). `os.tmpdir()` is `C:\WINDOWS\temp`, where the child cannot
-   write; it has no writable place unless one is granted.
-4. Node cannot start another program when its own environment has no `PATH` (it reports
+5. Node cannot start another program when its own environment has no `PATH` (it reports
    `ENOENT` before even asking Windows). This is irrelevant for the helper (which must not
-   start anything) but explains the error if someone tries.
-5. The child has no console. A program that insists on one (PowerShell, cmd) does not start
-   with `RestrictedToken`: use `RestrictedToken = false` for such tools.
+   start anything) but explains the error if someone tries; the test that shows Windows
+   refusing a second process adds a `PATH` for this reason.
+6. The child has no console. A program that insists on one (PowerShell, cmd) does not start
+   with `RestrictedToken`: use `RestrictedToken = false` for such tools. `reg.exe` and
+   `cmdkey.exe` do start (the tests use them).
+
+### Start times of the helper
+
+Measured on the development PC (Ryzen 5 PRO 4650G, NVMe disk, Microsoft Defender real-time
+protection on) with `NodeHelperProcess` exactly as Vault uses it, from the start call until the
+script's first answer to a request it refuses at once:
+
+| | `login.cjs` | `worker.cjs` |
+|---|---|---|
+| First start after `TF2Utility` and `node.exe` were copied to a new folder (3 runs each) | 4.7 to 6.4 s | 5.6 to 6.8 s |
+| ... of which the start call itself (opening the folder to the helper, see point 3) | 1.1 s | 1.1 s |
+| The other script right afterwards (Node already examined by the antivirus, its modules not yet) | 0.8 s | 1.8 to 2.2 s |
+| Later starts (10 runs): median, slowest | 0.76 s, 1.12 s | 0.91 s, 1.34 s |
+| Later starts while the rest of `Vault.Core.Tests` (1,271 tests) ran in parallel (23 and 22 runs): median, slowest | 0.76 s, 1.74 s | 0.91 s, 1.55 s |
+| Later starts while two copies of that run went on at once (31 runs each): median, slowest | 0.82 s, 1.86 s | 0.99 s, 2.56 s |
+
+So a first start costs five to seven seconds here and would cost more on a slower disk or
+with a slower antivirus; later starts cost under a second, and load from other work does not
+bring them near five seconds. The helper tests with 5-second limits are protected by the
+warm-up in `HelperCollection` for this reason, and the collection was left to run beside the
+others. The numbers for a start from a cold disk cache
+(after a restart of the PC) were not measured.
 
 Other things a caller must know:
 
@@ -469,14 +681,16 @@ Structure sizes are asserted in `NativeStructuresHaveTheSizesWindowsExpects`.
 - **AtomicFileWriter**: the sequence at the top of the `PlatformFiles` section. Close the
   staged handle before the final clean-up; read back with `ReadAllBytesUncached`.
 - **VaultStore**: read vault files through `ReadAllBytesUncached` (or share deletion), see
-  "Rename and open files". Consider `DenyLowIntegrityAccess(vaultFolder)` when the folder is
-  created.
+  "Rename and open files". Make the calls listed under "Protecting Vault's data folder":
+  `DenyLowIntegrityAccess(dataFolder)` at every start, `AllowLowIntegrityReads` on the folder
+  with the Chrome profiles, `DenyLowIntegrityAccess` on anything moved in from outside.
 - **VaultRecovery**: `RenameNoReplace` for `RENAME_EXCL`; `Exchange` for `RENAME_SWAP` plus
   the start-up repair described under "Exchange is weaker". Directory durability:
   `FlushDirectory`.
 - **KeychainKey**: `CredentialStore` as shown; erase or dispose every `StoredCredential`.
-- **NodeHelperProcess**: `SandboxedProcess` with the defaults and the four points under "What
-  Node needs". The 4096-byte read loop maps to `StandardOutput.ReadAsync`; the non-blocking
+- **NodeHelperProcess**: `SandboxedProcess` with the defaults (`NodeHelperProcess.SandboxOptions`
+  is the one place that says so, and the tests start their probes from it) and the points
+  under "What Node needs", plus Node's permission model. The 4096-byte read loop maps to `StandardOutput.ReadAsync`; the non-blocking
   write to `TryWriteStandardInput`; `cancel()` to `Kill()`/`Dispose()`. The Swift sandbox
   profile file has no counterpart (nothing to write or delete).
 - **AccountBrowser**: `DetachedProcess.Launch` with `DesktopNames` plus whatever the Swift
@@ -500,6 +714,16 @@ Structure sizes are asserted in `NativeStructuresHaveTheSizesWindowsExpects`.
   job that forbids it, success without) is tested from inside a sandboxed child.
 - **`TerminateOutcome.Refused`**: needs a process of the user that Vault may not end (an
   elevated one), which cannot be made without administrator rights.
+- **Vault started by a standard user, or not elevated.** This PC has User Account Control
+  switched off: every program of the user runs elevated at high integrity, and there is no
+  other kind of session to start a test from. All confinement tests therefore ran with an
+  elevated parent, the case in which Node 24 used to fail. The not-elevated case was only
+  simulated by hand (a parent token made with `LUA_TOKEN` at medium integrity, whose default
+  access list names the user, SYSTEM and the logon session): Node 24 started under the final
+  token and `HKEY_CURRENT_USER` was refused there too. It is not covered by an automated test.
+- **Chrome with its profile inside a protected data folder.** That `AllowLowIntegrityReads`
+  restores exactly the state of an unlabelled folder is tested, with a real low-integrity
+  process as well; Chrome itself was not run against it.
 - **Windows 10 1809, arm64, FAT/exFAT/network drives**: nothing here was run on them.
 - **Removable and network drives** for `GetDriveKind`: none attached; the bus-type rule for
   USB disks is untested.

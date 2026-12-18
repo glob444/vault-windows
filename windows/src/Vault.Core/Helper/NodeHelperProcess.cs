@@ -10,16 +10,21 @@ namespace Vault.Core;
 // Port of Sources/VaultCore/NodeHelperProcess.swift.
 //
 // Windows mechanisms that replace Swift ones (see windows/src/Vault.Core/Platform/README.md):
-// - Process + sandbox-exec becomes SandboxedProcess: a job object (the child cannot start another process, and it
-//   dies with Vault, a crash included), a low-integrity token, no window, the clipboard and other programs' windows
-//   closed to it, and an environment holding only SystemRoot, windir and SystemDrive. The sandbox profile file has no
-//   counterpart: nothing is written or deleted. Node's own permission model (--permission) replaces the profile's
-//   file rules; SandboxArguments says which flag stands for which rule, and where Windows enforces nothing.
-// - The restricted token (SandboxedProcessOptions.RestrictedToken) is NOT used: the pinned Node 24.20.0 (OpenSSL
-//   3.5.7, seeded through CryptoAPI) aborts at start-up under it with "Assertion failed: ncrypto::CSPRNG(nullptr, 0)",
-//   with every folder opened to it and with Vault's whole environment; Node 20 (BCryptGenRandom) starts under the same
-//   token. So no folder needs PlatformFiles.AllowRestrictedAccess, and Node does not need --preserve-symlinks (they are
-//   only needed when the folders above the script are closed to it).
+// - Process + sandbox-exec becomes SandboxedProcess with every confinement it has: a job object (the child cannot
+//   start another process, and it dies with Vault, a crash included), a restricted low-integrity token, no window, the
+//   clipboard and other programs' windows closed to it, and an environment holding only SystemRoot, windir and
+//   SystemDrive. The sandbox profile file has no counterpart: nothing is written or deleted. Two layers enforce the
+//   profile's file rules: Windows itself, through the token (the helper can open nothing of the user's: not the
+//   profile, not the vault folder, not the registry hive, not Credential Manager, and it can write nowhere), and Node's
+//   permission model (--permission) inside the helper, which narrows reading further to the script's folder.
+//   SandboxOptions says which setting stands for which rule of the profile, and where Windows enforces nothing.
+// - The profile's "allow file-read* (literal node) (subpath folder)" becomes PlatformFiles.AllowRestrictedAccess on
+//   node.exe and on the script's folder, made here before every start (it does nothing when the entry is there, as on
+//   every start but the first, and nothing under Program Files, where no entry is needed).
+// - The pinned Node 24.20.0 seeds its OpenSSL through CryptAcquireContext, which opens the process's own token. An
+//   earlier restricted token did not let the child do that when Vault ran elevated (or with UAC off), and Node aborted
+//   with "Assertion failed: ncrypto::CSPRNG(nullptr, 0)". SandboxedProcess now gives the child a default access list
+//   that names it; README.md has the measurements.
 // - O_NONBLOCK + write loop becomes SandboxedProcess.TryWriteStandardInput, which never waits either.
 // - The 4096-byte POSIX read loop becomes StandardOutput.ReadAsync(4096 bytes), which also returns what is available.
 // - process.terminate() (SIGTERM), then SIGKILL after a second: Windows has no SIGTERM for a windowless process. The
@@ -95,6 +100,10 @@ public sealed class NodeHelperProcess : IDisposable
     internal int ProcessId => process.ProcessId;
     internal Task<int> Exited => process.Exited;
 
+    /// <summary>For tests: what Windows reports about the helper's job, and whether the clipboard and window limits are in force.</summary>
+    internal SandboxedJobLimits JobLimits => process.QueryJobLimits();
+    internal bool UserInterfaceRestricted => process.UserInterfaceRestricted;
+
     public NodeHelperProcess(string runtime, string script, Action<ReadOnlySpan<byte>> receive, Action stopped,
         ProxyEndpoint? proxyEndpoint = null, double timeout = 100, bool auditDestinations = false)
         : this(runtime, script, receive, stopped, proxyEndpoint, timeout, auditDestinations, relays: null) { }
@@ -118,21 +127,9 @@ public sealed class NodeHelperProcess : IDisposable
             var node = PlatformFiles.ResolveFinalPath(runtime);
             var main = PlatformFiles.ResolveFinalPath(script);
             var folder = Path.GetDirectoryName(main) ?? throw Failure.Unavailable;
-            process = SandboxedProcess.Start(new SandboxedProcessOptions
-            {
-                Executable = node,
-                Arguments = [.. SandboxArguments(folder), main],
-                WorkingDirectory = folder,
-                // Swift: an empty environment. Windows programs need these three (without SystemRoot node.exe aborts);
-                // nothing else of Vault's is passed on. The helper needs no PATH: it must not start anything.
-                Environment = ChildEnvironment.FromCurrent(ChildEnvironment.SystemNames),
-                LowIntegrity = true,
-                // See the note at the top of this file.
-                RestrictedToken = false,
-                SingleProcess = true,
-                UserInterface = UserInterfaceRestriction.WhenAvailable,
-                DiscardStandardError = true,
-            });
+            AllowHelperToRead(node);
+            AllowHelperToRead(folder);
+            process = SandboxedProcess.Start(SandboxOptions(node, [.. SandboxArguments(folder), main], folder));
         }
         catch (Exception error) when (error is PlatformException or ArgumentException or Failure)
         {
@@ -144,21 +141,24 @@ public sealed class NodeHelperProcess : IDisposable
     }
 
     /// <summary>
-    /// The Windows counterpart of each rule of the Swift sandbox profile, as far as one exists:
+    /// The Windows counterpart of each rule of the Swift sandbox profile, as far as one exists. Everything named
+    /// "Windows" below is enforced by the operating system on the helper process, whatever runs inside it; "Node" is
+    /// the permission model of the runtime, a second layer inside the helper. The tests in HelperConfinementTests try
+    /// each forbidden thing both ways.
     /// <list type="bullet">
-    /// <item><c>(deny default)</c>, <c>(allow process-exec (literal node))</c>: the job allows one process (SandboxedProcess,
-    /// SingleProcess), and Node's permission model refuses child processes and worker threads (no
-    /// --allow-child-process, no --allow-worker), native addons (no --allow-addons), WASI (no --allow-wasi) and
-    /// the inspector (no --allow-inspector).</item>
-    /// <item><c>(allow file-read* (literal node) (subpath folder) ...)</c>: --allow-fs-read names the script's folder,
-    /// with node_modules, and nothing else. Node itself needs no file read for its own program or the system
-    /// libraries, which Windows loads. This is Node's rule, inside the helper: the token is not restricted (see the
-    /// note at the top of the file), so Windows itself would let the process read what the user can read.</item>
-    /// <item><c>(allow file-read-metadata)</c>: Node's permission model refuses metadata outside the folder too, which is
-    /// stricter.</item>
-    /// <item><c>(deny file-write*)</c>: no --allow-fs-write, so Node refuses every write; and the low-integrity token
-    /// keeps Windows from letting the process write the user's files, registry or other programs (low-labelled
-    /// folders such as AppData\LocalLow excepted, which Node's rule covers).</item>
+    /// <item><c>(deny default)</c>, <c>(allow process-exec (literal node))</c>: Windows: the job allows one process and
+    /// no leaving it (SingleProcess). Node: no child processes and worker threads (no --allow-child-process, no
+    /// --allow-worker), native addons (no --allow-addons), WASI (no --allow-wasi), inspector (no --allow-inspector).</item>
+    /// <item><c>(allow file-read* (literal node) (subpath folder) ...)</c>: Windows: the restricted token opens only
+    /// what the Users group may read (the system folders, Program Files, and what AllowRestrictedAccess opened: node.exe
+    /// and the script's folder). The user's profile, the vault folder, other programs' data in the profile, the
+    /// registry hive of the user and Credential Manager are closed. Node: --allow-fs-read names the script's folder,
+    /// with node_modules, and nothing else, so what the Users group may read elsewhere is refused by Node.</item>
+    /// <item><c>(allow file-read-metadata)</c>: Node's permission model refuses metadata outside the folder too, and
+    /// Windows refuses it in the user's folders; both are stricter.</item>
+    /// <item><c>(deny file-write*)</c>: Windows: the restricted low-integrity token can create, change or delete
+    /// nothing anywhere (tested in the profile, in AppData\LocalLow, in ProgramData, in the Windows temporary folder
+    /// and in its own folder), nor write the registry. Node: no --allow-fs-write.</item>
     /// <item><c>(allow network-outbound (remote ip "localhost:port"))</c> and <c>(deny network-inbound)</c>: NOT ENFORCED
     /// on Windows. The helper is told to use the loopback relay (the relayPort field of each request), but nothing
     /// at the operating-system level stops it from connecting elsewhere or listening: without administrator rights
@@ -167,10 +167,42 @@ public sealed class NodeHelperProcess : IDisposable
     /// <item><c>sysctl-read</c>, <c>mach-lookup</c>, <c>/dev/urandom</c>: macOS services with no counterpart to grant.</item>
     /// </list>
     /// </summary>
-    private static IReadOnlyList<string> SandboxArguments(string folder) =>
+    internal static SandboxedProcessOptions SandboxOptions(string executable, IReadOnlyList<string> arguments, string folder) => new()
+    {
+        Executable = executable,
+        Arguments = arguments,
+        WorkingDirectory = folder,
+        // Swift: an empty environment. Windows programs need these three (without SystemRoot node.exe aborts);
+        // nothing else of Vault's is passed on. The helper needs no PATH: it must not start anything.
+        Environment = ChildEnvironment.FromCurrent(ChildEnvironment.SystemNames),
+        LowIntegrity = true,
+        RestrictedToken = true,
+        SingleProcess = true,
+        UserInterface = UserInterfaceRestriction.WhenAvailable,
+        DiscardStandardError = true,
+    };
+
+    /// <summary>The switches for Node itself, in front of the script.</summary>
+    internal static IReadOnlyList<string> SandboxArguments(string folder) =>
+    [
+        // Without these Node examines every folder above the script to resolve links, and Windows refuses the
+        // helper those folders (EPERM). The paths given here are resolved already (ResolveFinalPath).
+        "--preserve-symlinks", "--preserve-symlinks-main",
         // An existing folder is matched as a folder: a sibling whose name merely starts with the same text is not
         // granted (tested). Commas in the path are not separators.
-        ["--permission", "--allow-fs-read=" + folder];
+        "--permission", "--allow-fs-read=" + folder,
+    ];
+
+    /// <summary>
+    /// The profile's <c>allow file-read*</c> for node.exe and the script's folder. Where Vault may not change the
+    /// access list (an installation under Program Files, which the Users group can read anyway) nothing is needed;
+    /// if the helper cannot read its files after all, it ends at once and the caller sees it stop.
+    /// </summary>
+    private static void AllowHelperToRead(string path)
+    {
+        try { PlatformFiles.AllowRestrictedAccess(path); }
+        catch (PlatformException error) when (error.IsAccessDenied) { }
+    }
 
     /// <summary>
     /// Sends <paramref name="object"/> with <c>relayPort</c> set, as one line. The bytes are built in a pinned buffer

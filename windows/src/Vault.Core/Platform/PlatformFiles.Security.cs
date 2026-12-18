@@ -101,35 +101,97 @@ internal static unsafe partial class PlatformFiles
 
     /// <summary>
     /// Keeps low-integrity processes out of <paramref name="path"/> altogether: they can neither
-    /// read, list, write nor run anything in it, now or later (the label is inherited). Ordinary
-    /// programs of the user are not affected. Use it on the folder that holds the vault, because a
-    /// low-integrity process may otherwise <i>read</i> every file its user may read. Do not use it
-    /// on a folder that a browser's own sandboxed processes must reach. Refuses a link.
+    /// read, list, write nor run anything in it. Ordinary programs of the user are not affected.
+    /// Use it on the folder that holds the vault: a low-integrity process may otherwise <i>read</i>
+    /// every file its user may read.
+    /// <para>On a folder the label reaches everything already inside (at once) and everything
+    /// created inside later (by inheritance), however it is created: also a file created with its
+    /// own access list (<see cref="CreateExclusive"/> with <c>currentUserOnly</c>), and it stays on a
+    /// file through <see cref="Rename"/>, <see cref="CreateHardLink"/>, <see cref="Exchange"/> and
+    /// <see cref="RestrictToCurrentUser"/>. What it does <b>not</b> reach is a file or folder that
+    /// is <i>moved</i> into the tree from outside: Windows keeps the labels of what it moves. Call
+    /// this on such an item after the move, or create it inside the tree in the first place.</para>
+    /// <para>Does nothing (and costs one read) when <paramref name="path"/> already carries exactly
+    /// this label as its own, so it can be called at every start. Do not use it on a folder that a
+    /// browser's own sandboxed processes must reach; where such a folder lies inside the tree, take
+    /// it out again with <see cref="AllowLowIntegrityReads"/>. Refuses a link.</para>
     /// </summary>
-    public static void DenyLowIntegrityAccess(string path) =>
+    public static void DenyLowIntegrityAccess(string path)
+    {
+        using (var handle = OpenForSecurity(path, PlatformNative.ReadControl, refuseLinks: true))
+        {
+            var directory = (Attributes(handle) & PlatformNative.FileAttributeDirectory) != 0;
+            if (ReadLabel(handle) is { Inherited: false, DeniesLowIntegrity: true, Level: MediumIntegrity, AppliesToItself: true } label && label.ReachesContent == directory) return;
+        }
         // NR = no read up, NW = no write up, NX = no execute up; ME = medium integrity.
         SetMandatoryLabel(path, "(ML;{0};NRNWNX;;;ME)");
+    }
+
+    /// <summary>
+    /// Takes a folder (or file) out of the protection that <see cref="DenyLowIntegrityAccess"/> on a
+    /// folder above hands down: gives <paramref name="path"/>, as its own label, what every item
+    /// without a label has anyway (medium integrity, no write up), inherited by everything inside.
+    /// Low-integrity processes can read there again, as far as the access list lets them, and still
+    /// cannot write. An item's own label wins over the one handed down, in whichever order the two
+    /// calls are made (tested).
+    /// <para>Its one use is the folder with the Chrome profiles inside Vault's data folder: Chrome's
+    /// own sandboxed processes run at low integrity or below and must reach the profile. Does
+    /// nothing when <paramref name="path"/> already carries exactly this label as its own. Refuses a
+    /// link.</para>
+    /// </summary>
+    public static void AllowLowIntegrityReads(string path)
+    {
+        using (var handle = OpenForSecurity(path, PlatformNative.ReadControl, refuseLinks: true))
+        {
+            var directory = (Attributes(handle) & PlatformNative.FileAttributeDirectory) != 0;
+            if (ReadLabel(handle) is { Inherited: false, Policy: NoWriteUp, Level: MediumIntegrity, AppliesToItself: true } label && label.ReachesContent == directory) return;
+        }
+        SetMandatoryLabel(path, "(ML;{0};NW;;;ME)");
+    }
+
+    /// <summary>
+    /// True when a low-integrity process can neither read, write nor run the file or folder at
+    /// <paramref name="path"/> itself: it carries a label of medium integrity or higher that says
+    /// so, whether set on it or inherited. A link is never protected (its target decides). Throws
+    /// when the path does not exist.
+    /// </summary>
+    public static bool IsLowIntegrityAccessDenied(string path)
+    {
+        using var handle = OpenForSecurity(path, PlatformNative.ReadControl, refuseLinks: false);
+        if ((Attributes(handle) & PlatformNative.FileAttributeReparsePoint) != 0) return false;
+        return ReadLabel(handle) is { AppliesToItself: true, DeniesLowIntegrity: true, Level: >= MediumIntegrity };
+    }
 
     /// <summary>
     /// Lets a child that runs with a restricted token (<see cref="SandboxedProcessOptions.RestrictedToken"/>)
-    /// read and run what is in <paramref name="path"/>, and with <paramref name="write"/> also create,
-    /// change and delete there. Such a child can otherwise open nothing in the user's profile. The
-    /// entry is added to the existing access list (inherited by everything inside a folder) and
-    /// names the special "RESTRICTED" identity, which only restricted tokens carry: nobody else
-    /// gains anything. Adding it twice changes nothing. Refuses a link. Never use it on the folder
-    /// that holds the vault.
+    /// read and run what is in <paramref name="path"/> (a file, or a folder with everything inside,
+    /// now and later). Such a child can otherwise open nothing in the user's profile; it can write
+    /// nowhere, and nothing here changes that.
+    /// <para>The entry that is added names the Users group, read and execute: it is the one
+    /// identity that passes both checks Windows makes for such a child (see
+    /// <see cref="SandboxedProcess"/>). So the other accounts of this PC can read the item too, as
+    /// they can read everything under <c>Program Files</c>: use it only on what is not secret (the
+    /// helper's scripts, node.exe), never on the folder that holds the vault.</para>
+    /// <para>Does nothing when the Users group can already read the item and what is inside it, as
+    /// under <c>Program Files</c>, where the user could not change the access list anyway. Existing
+    /// entries are kept. Refuses a link. <see cref="PlatformException.IsAccessDenied"/> when an
+    /// entry is needed and the user may not change the access list.</para>
     /// </summary>
-    public static void AllowRestrictedAccess(string path, bool write = false)
+    public static void AllowRestrictedAccess(string path)
     {
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        using (var probe = OpenForSecurity(path, PlatformNative.ReadControl, refuseLinks: true))
+        {
+            // No access list at all already means "everyone, everything".
+            if (ReadAccessList(probe) is not { DiscretionaryAcl: { } current }) return;
+            if (GrantsReadAndExecute(current, users, (Attributes(probe) & PlatformNative.FileAttributeDirectory) != 0)) return;
+        }
         using var handle = OpenForSecurity(path, PlatformNative.ReadControl | PlatformNative.WriteDac, refuseLinks: true);
         var directory = (Attributes(handle) & PlatformNative.FileAttributeDirectory) != 0;
-        // No access list at all already means "everyone, everything".
         if (ReadAccessList(handle) is not { DiscretionaryAcl: { } existing }) return;
-        // Read and execute (0x1200A9); with write: modify (0x1301BF).
-        var mask = write ? 0x1301BF : 0x1200A9;
         var inheritance = directory ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
         var list = new DiscretionaryAcl(directory, isDS: false, existing);
-        list.AddAccess(AccessControlType.Allow, new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null), mask, inheritance, PropagationFlags.None);
+        list.AddAccess(AccessControlType.Allow, users, FileReadAndExecute, inheritance, PropagationFlags.None);
         var bytes = new byte[list.BinaryLength];
         list.GetBinaryForm(bytes, 0);
         fixed (byte* acl = bytes)
@@ -137,6 +199,114 @@ internal static unsafe partial class PlatformFiles
             // Without the "protected"/"unprotected" flags the list keeps inheriting, or not, as before.
             var error = PlatformNative.SetSecurityInfo(handle, PlatformNative.SeFileObject, PlatformNative.DaclSecurityInformation, 0, 0, (nint)acl, 0);
             if (error != 0) throw new PlatformException("SetSecurityInfo", (int)error);
+        }
+    }
+
+    /// <summary>Read and execute for a file or folder: FILE_GENERIC_READ | FILE_GENERIC_EXECUTE.</summary>
+    private const int FileReadAndExecute = 0x1200A9;
+
+    /// <summary>
+    /// True when the allow entries for <paramref name="identity"/> give read and execute on the
+    /// item itself and, for a folder, are handed down to the files and to the folders inside.
+    /// </summary>
+    private static bool GrantsReadAndExecute(RawAcl list, SecurityIdentifier identity, bool directory)
+    {
+        int self = 0, files = 0, folders = 0;
+        foreach (var entry in list)
+        {
+            if (entry is not CommonAce { AceType: AceType.AccessAllowed } allowed || !allowed.SecurityIdentifier.Equals(identity)) continue;
+            var mask = SpecificFileRights(allowed.AccessMask);
+            if ((allowed.AceFlags & AceFlags.InheritOnly) == 0) self |= mask;
+            if ((allowed.AceFlags & AceFlags.ObjectInherit) != 0) files |= mask;
+            if ((allowed.AceFlags & AceFlags.ContainerInherit) != 0) folders |= mask;
+        }
+        if ((self & FileReadAndExecute) != FileReadAndExecute) return false;
+        return !directory || ((files & FileReadAndExecute) == FileReadAndExecute && (folders & FileReadAndExecute) == FileReadAndExecute);
+    }
+
+    /// <summary>An access mask with the generic rights (as inheritable entries often carry them) spelled out for files.</summary>
+    private static int SpecificFileRights(int mask)
+    {
+        var rights = mask & 0x00FFFFFF;
+        if ((mask & unchecked((int)0x80000000)) != 0) rights |= 0x120089; // GENERIC_READ
+        if ((mask & 0x40000000) != 0) rights |= 0x120116;               // GENERIC_WRITE
+        if ((mask & 0x20000000) != 0) rights |= 0x1200A0;               // GENERIC_EXECUTE
+        if ((mask & 0x10000000) != 0) rights |= FileAllAccess;          // GENERIC_ALL
+        return rights;
+    }
+
+    private const int MediumIntegrity = 0x2000;
+
+    /// <summary>The rules of a label: what a process of a lower integrity level may not do.</summary>
+    private const int NoWriteUp = 1, NoReadUp = 2, NoExecuteUp = 4;
+
+    /// <summary>The mandatory label of a file or folder, as far as this class cares.</summary>
+    /// <param name="Level">The integrity level: 0x1000 low, 0x2000 medium, 0x3000 high, 0x4000 system.</param>
+    /// <param name="Policy">The rules: <see cref="NoWriteUp"/>, <see cref="NoReadUp"/>, <see cref="NoExecuteUp"/>.</param>
+    /// <param name="Inherited">The label came from the folder above.</param>
+    /// <param name="AppliesToItself">The label is in force on the item (not only handed down to its content).</param>
+    /// <param name="ReachesContent">The label is handed down to both the files and the folders inside.</param>
+    private sealed record MandatoryLabel(int Level, int Policy, bool Inherited, bool AppliesToItself, bool ReachesContent)
+    {
+        /// <summary>No read up, no write up and no execute up are all set.</summary>
+        public bool DeniesLowIntegrity => Policy == (NoWriteUp | NoReadUp | NoExecuteUp);
+    }
+
+    /// <summary>Reads the mandatory label; null when the item has none (Windows then treats it as medium, readable from below).</summary>
+    private static MandatoryLabel? ReadLabel(SafeFileHandle handle)
+    {
+        var error = PlatformNative.GetSecurityInfo(handle, PlatformNative.SeFileObject, PlatformNative.LabelSecurityInformation, null, null, null, null,
+            out var descriptor);
+        using (descriptor)
+        {
+            if (error != 0) throw new PlatformException("GetSecurityInfo", (int)error);
+            if (descriptor.IsInvalid) return null;
+            if (!PlatformNative.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor.DangerousGetHandle(), 1, PlatformNative.LabelSecurityInformation,
+                    out var text, 0))
+            {
+                var failure = Marshal.GetLastPInvokeError();
+                text.Dispose();
+                throw new PlatformException("ConvertSecurityDescriptorToStringSecurityDescriptor", failure);
+            }
+            using (text)
+            {
+                // "S:(ML;OICI;NRNWNX;;;ME)", with "ID" among the flags when inherited. Windows keeps one label per
+                // item: setting one replaces what was there, the inherited one included (tested).
+                var sddl = Marshal.PtrToStringUni(text.DangerousGetHandle()) ?? "";
+                var start = sddl.IndexOf("(ML;", StringComparison.Ordinal);
+                if (start < 0) return null;
+                var parts = sddl[(start + 1)..sddl.IndexOf(')', start)].Split(';');
+                if (parts.Length < 6) return null;
+                // Flags and rights are runs of two-letter names.
+                var flags = parts[1].Chunk(2).Select(pair => new string(pair)).ToHashSet(StringComparer.Ordinal);
+                var rights = parts[2];
+                var level = parts[5] switch
+                {
+                    "LW" => 0x1000,
+                    "ME" => MediumIntegrity,
+                    "MP" => 0x2100,
+                    "HI" => 0x3000,
+                    "SI" => 0x4000,
+                    // S-1-16-<level>
+                    var sid when sid.StartsWith("S-1-16-", StringComparison.Ordinal) && int.TryParse(sid.AsSpan(7), System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value) => value,
+                    _ => 0,
+                };
+                // Rights are either the three names or, when Windows knows no name, a hexadecimal mask (NW 1, NR 2, NX 4).
+                int policy;
+                if (rights.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                {
+                    policy = int.TryParse(rights.AsSpan(2), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var mask)
+                        ? mask & (NoWriteUp | NoReadUp | NoExecuteUp) : 0;
+                }
+                else
+                {
+                    var names = rights.Chunk(2).Select(pair => new string(pair)).ToHashSet(StringComparer.Ordinal);
+                    policy = (names.Contains("NW") ? NoWriteUp : 0) | (names.Contains("NR") ? NoReadUp : 0) | (names.Contains("NX") ? NoExecuteUp : 0);
+                }
+                return new MandatoryLabel(level, policy, Inherited: flags.Contains("ID"), AppliesToItself: !flags.Contains("IO"),
+                    ReachesContent: flags.Contains("OI") && flags.Contains("CI"));
+            }
         }
     }
 

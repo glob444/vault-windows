@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Vault.Core;
@@ -41,12 +43,42 @@ public sealed class PlatformSandboxedProcessTests
     [Fact]
     public async Task ChildRunsWithAnEmptyEnvironment()
     {
+        // The witness is cmd.exe: "set" prints its whole environment, which is then only what cmd defines for itself.
+        using (var shell = SandboxedProcess.Start(new SandboxedProcessOptions
+        {
+            Executable = Cmd,
+            Arguments = ["/d", "/c", "set"],
+            WorkingDirectory = Environment.SystemDirectory,
+            Environment = new Dictionary<string, string>(),
+            RestrictedToken = false,
+        }))
+        {
+            var output = ReadTextToEndAsync(shell.StandardOutput);
+            Assert.Equal(0, await ExitCodeAsync(shell));
+            var names = (await output).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(line => line.Split('=')[0]).ToList();
+            Assert.NotEmpty(names);
+            Assert.All(names, name => Assert.Contains(name, new[] { "COMSPEC", "PATHEXT", "PROMPT" }, StringComparer.OrdinalIgnoreCase));
+        }
+
+        // Node 24 is not a possible witness, and this is why the helper is given ChildEnvironment.SystemNames:
+        // without SystemRoot its OpenSSL finds no random source and Node aborts before running anything
+        // ("Assertion failed: ncrypto::CSPRNG(nullptr, 0)", whatever the token). With SystemRoot alone it runs.
         using var folder = new TempDirectory();
-        using var process = StartNode(folder, "process.stdout.write(JSON.stringify(Object.keys(process.env)));", null,
-            options => options with { Environment = new Dictionary<string, string>() });
-        var output = ReadTextToEndAsync(process.StandardOutput);
-        Assert.Equal(0, await ExitCodeAsync(process));
-        Assert.Equal("[]", await output);
+        using (var bare = StartNode(folder, "process.stdout.write('ran');", null, options => options with { Environment = new Dictionary<string, string>() }))
+        {
+            var output = ReadTextToEndAsync(bare.StandardOutput);
+            var errors = ReadTextToEndAsync(bare.StandardError!);
+            Assert.NotEqual(0, await ExitCodeAsync(bare));
+            Assert.Equal("", await output);
+            Assert.Contains("CSPRNG", await errors, StringComparison.Ordinal);
+        }
+        var root = new Dictionary<string, string> { ["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows) };
+        using (var rooted = StartNode(folder, "process.stdout.write(JSON.stringify(Object.keys(process.env)));", null, options => options with { Environment = root }))
+        {
+            var output = ReadTextToEndAsync(rooted.StandardOutput);
+            Assert.Equal(0, await ExitCodeAsync(rooted));
+            Assert.Equal("[\"SystemRoot\"]", await output);
+        }
     }
 
     [Fact]
@@ -106,6 +138,53 @@ public sealed class PlatformSandboxedProcessTests
         }
     }
 
+    /// <summary>
+    /// The folder with the Chrome profiles lies inside Vault's protected data folder and is taken out of the
+    /// protection with AllowLowIntegrityReads. A real low-integrity process then reads there, in both orders of the
+    /// two calls, still cannot write there, and is still kept out of everything else in the tree.
+    /// </summary>
+    [Fact]
+    public async Task LowIntegrityChildReadsAFolderTakenOutOfAProtectedTreeAndNothingElseInIt()
+    {
+        using var folder = new TempDirectory();
+        const string script = """
+            const fs = require('node:fs'), path = require('node:path');
+            const attempt = action => { try { action(); return true; } catch { return false; } };
+            const [vault, web] = process.argv.slice(2);
+            process.stdout.write(JSON.stringify({
+              readVault: attempt(() => fs.readFileSync(path.join(vault, 'vault.bin'))),
+              listVault: attempt(() => fs.readdirSync(vault)),
+              readOld: attempt(() => fs.readFileSync(path.join(web, 'Account', 'old.txt'))),
+              readNew: attempt(() => fs.readFileSync(path.join(web, 'Account', 'new.txt'))),
+              listWeb: attempt(() => fs.readdirSync(web)),
+              writeWeb: attempt(() => fs.writeFileSync(path.join(web, 'made.txt'), 'x')),
+              changeWeb: attempt(() => fs.writeFileSync(path.join(web, 'Account', 'old.txt'), 'changed')),
+            }));
+            """;
+        foreach (var exemptFirst in new[] { false, true })
+        {
+            var vault = folder.File(exemptFirst ? "second" : "first");
+            var web = Path.Combine(vault, "Web");
+            Directory.CreateDirectory(Path.Combine(web, "Account"));
+            File.WriteAllText(Path.Combine(vault, "vault.bin"), "secret");
+            File.WriteAllText(Path.Combine(web, "Account", "old.txt"), "old");
+            if (exemptFirst) PlatformFiles.AllowLowIntegrityReads(web);
+            PlatformFiles.DenyLowIntegrityAccess(vault);
+            if (!exemptFirst) PlatformFiles.AllowLowIntegrityReads(web);
+            File.WriteAllText(Path.Combine(web, "Account", "new.txt"), "new");
+
+            using var process = StartNode(folder, script, [vault, web], options => options with { RestrictedToken = false });
+            var output = ReadTextToEndAsync(process.StandardOutput);
+            var errors = ReadTextToEndAsync(process.StandardError!);
+            Assert.True(await ExitCodeAsync(process) == 0, await errors);
+            var result = JsonSerializer.Deserialize<Dictionary<string, bool>>(await output)!;
+            foreach (var allowed in new[] { "readOld", "readNew", "listWeb" }) Assert.True(result[allowed], $"{allowed} (taken out first: {exemptFirst})");
+            foreach (var denied in new[] { "readVault", "listVault", "writeWeb", "changeWeb" }) Assert.False(result[denied], $"{denied} (taken out first: {exemptFirst})");
+            Assert.Equal("old", File.ReadAllText(Path.Combine(web, "Account", "old.txt")));
+            Assert.False(File.Exists(Path.Combine(web, "made.txt")));
+        }
+    }
+
     [Fact]
     public async Task LowIntegrityChildIsKeptOutOfAFolderThatDeniesLowIntegrityAccess()
     {
@@ -119,6 +198,14 @@ public sealed class PlatformSandboxedProcessTests
         File.WriteAllText(Path.Combine(open, "plain.txt"), "plain");
         PlatformFiles.DenyLowIntegrityAccess(guarded);
         File.WriteAllText(Path.Combine(guarded, "after.txt"), "secret"); // created later: the label is inherited
+        // Replaced the way AtomicFileWriter does it: a staged file with its own access list, renamed over the old one.
+        File.WriteAllText(Path.Combine(guarded, "replaced.txt"), "old secret");
+        using (var staged = PlatformFiles.CreateExclusive(Path.Combine(guarded, ".replaced.tmp"), currentUserOnly: true))
+        {
+            PlatformFiles.Write(staged, "secret"u8);
+            PlatformFiles.CreateHardLink(Path.Combine(guarded, "replaced.txt"), Path.Combine(guarded, "replaced.previous"));
+            PlatformFiles.Rename(Path.Combine(guarded, ".replaced.tmp"), Path.Combine(guarded, "replaced.txt"));
+        }
         const string script = """
             const fs = require('node:fs'), path = require('node:path');
             const attempt = action => { try { action(); return true; } catch { return false; } };
@@ -127,6 +214,9 @@ public sealed class PlatformSandboxedProcessTests
               readBefore: attempt(() => fs.readFileSync(path.join(guarded, 'before.txt'))),
               readDeep: attempt(() => fs.readFileSync(path.join(guarded, 'inner', 'deep.txt'))),
               readAfter: attempt(() => fs.readFileSync(path.join(guarded, 'after.txt'))),
+              readReplaced: attempt(() => fs.readFileSync(path.join(guarded, 'replaced.txt'))),
+              readPrevious: attempt(() => fs.readFileSync(path.join(guarded, 'replaced.previous'))),
+              stat: attempt(() => fs.statSync(path.join(guarded, 'before.txt'))),
               list: attempt(() => fs.readdirSync(guarded)),
               write: attempt(() => fs.writeFileSync(path.join(guarded, 'made.txt'), 'x')),
               remove: attempt(() => fs.unlinkSync(path.join(guarded, 'before.txt'))),
@@ -143,15 +233,18 @@ public sealed class PlatformSandboxedProcessTests
         }
 
         var confined = await RunAsync(lowIntegrity: true);
-        foreach (var denied in new[] { "readBefore", "readDeep", "readAfter", "list", "write", "remove" }) Assert.False(confined[denied], denied);
+        foreach (var denied in new[] { "readBefore", "readDeep", "readAfter", "readReplaced", "readPrevious", "stat", "list", "write", "remove" })
+            Assert.False(confined[denied], denied);
         Assert.True(confined["readPlain"]); // elsewhere a low-integrity process reads freely: that is the limit this label answers
-        Assert.Equal(["after.txt", "before.txt", "inner"], Directory.GetFileSystemEntries(guarded).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["after.txt", "before.txt", "inner", "replaced.previous", "replaced.txt"],
+            Directory.GetFileSystemEntries(guarded).Select(Path.GetFileName).Order(StringComparer.Ordinal));
 
         // The user's ordinary programs, this test among them, are not affected at all.
         Assert.Equal("secret", File.ReadAllText(Path.Combine(guarded, "before.txt")));
         File.WriteAllText(Path.Combine(guarded, "before.txt"), "changed");
         var ordinary = await RunAsync(lowIntegrity: false);
-        foreach (var allowed in new[] { "readBefore", "readDeep", "readAfter", "list", "write", "remove", "readPlain" }) Assert.True(ordinary[allowed], allowed);
+        foreach (var allowed in new[] { "readBefore", "readDeep", "readAfter", "readReplaced", "readPrevious", "stat", "list", "write", "remove", "readPlain" })
+            Assert.True(ordinary[allowed], allowed);
     }
 
     [Fact]
@@ -191,31 +284,44 @@ public sealed class PlatformSandboxedProcessTests
         using var folder = new TempDirectory();   // opened for reading by StartNode, like the helper's own folder
         using var users = new TempDirectory();    // stands for everything else the user has
         var scratch = users.File("scratch");
+        var world = users.File("world");
         Directory.CreateDirectory(scratch);
+        Directory.CreateDirectory(world);
         File.WriteAllText(users.File("document.txt"), "the user's own");
         File.WriteAllText(folder.File("resource.txt"), "part of the helper");
         File.WriteAllText(Path.Combine(scratch, "existing.txt"), "old");
-        // Writing takes both: the entry for restricted children and, for a low-integrity one, the label.
-        PlatformFiles.AllowRestrictedAccess(scratch, write: true);
+        File.WriteAllText(Path.Combine(world, "notice.txt"), "for everyone");
+        // Opened for reading, and labelled so that a low-integrity process may write: a restricted child
+        // still cannot write there, because the entry that opens a folder to it is read-only.
+        PlatformFiles.AllowRestrictedAccess(scratch);
         PlatformFiles.AllowLowIntegrityWrites(scratch);
+        // Granted to Everyone (as a shared folder is), not to the Users group: Everyone is not among the
+        // identities a restricted child is checked against.
+        var shared = new DirectoryInfo(world).GetAccessControl();
+        shared.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.ReadAndExecute,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(world).SetAccessControl(shared);
         const string script = """
             const fs = require('node:fs'), path = require('node:path');
             const attempt = action => { try { action(); return true; } catch { return false; } };
-            const [own, users, scratch, profile, lowProbe] = process.argv.slice(2);
+            const [own, users, scratch, world, profile, lowProbe] = process.argv.slice(2);
             process.stdout.write(JSON.stringify({
               ownRead: attempt(() => fs.readFileSync(path.join(own, 'resource.txt'))),
               ownList: attempt(() => fs.readdirSync(own)),
               ownWrite: attempt(() => fs.writeFileSync(path.join(own, 'made.txt'), 'x')),
               ownDelete: attempt(() => fs.unlinkSync(path.join(own, 'resource.txt'))),
               usersRead: attempt(() => fs.readFileSync(path.join(users, 'document.txt'))),
+              usersStat: attempt(() => fs.statSync(path.join(users, 'document.txt'))),
               usersList: attempt(() => fs.readdirSync(users)),
               usersWrite: attempt(() => fs.writeFileSync(path.join(users, 'made.txt'), 'x')),
               profileList: attempt(() => fs.readdirSync(profile)),
+              worldRead: attempt(() => fs.readFileSync(path.join(world, 'notice.txt'))),
               scratchRead: attempt(() => fs.readFileSync(path.join(scratch, 'existing.txt'))),
               scratchWrite: attempt(() => fs.writeFileSync(path.join(scratch, 'made.txt'), 'by the helper')),
               scratchDelete: attempt(() => fs.unlinkSync(path.join(scratch, 'existing.txt'))),
               systemRead: attempt(() => fs.readdirSync(process.env.SystemRoot)),
               lowProbe: lowProbe !== '-' && attempt(() => fs.writeFileSync(lowProbe, 'x')),
+              random: require('node:crypto').randomBytes(16).length,
             }));
             """;
         // The one folder of every profile that Windows itself labels "low": any low-integrity
@@ -223,7 +329,7 @@ public sealed class PlatformSandboxedProcessTests
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var localLow = Path.Combine(profile, "AppData", "LocalLow");
         var lowProbe = Directory.Exists(localLow) ? Path.Combine(localLow, "vault-platform-probe-" + Guid.NewGuid().ToString("N") + ".tmp") : "-";
-        string[] arguments = [folder.Path, users.Path, scratch, profile, lowProbe];
+        string[] arguments = [folder.Path, users.Path, scratch, world, profile, lowProbe];
         try
         {
             await CheckAsync();
@@ -234,41 +340,159 @@ public sealed class PlatformSandboxedProcessTests
         }
         return;
 
-        async Task<Dictionary<string, bool>> RunAsync(bool restricted, bool lowIntegrity)
+        async Task<Dictionary<string, JsonElement>> RunAsync(bool restricted, bool lowIntegrity)
         {
             using var process = StartNode(folder, script, arguments, options => options with { RestrictedToken = restricted, LowIntegrity = lowIntegrity });
             var output = ReadTextToEndAsync(process.StandardOutput);
             var errors = ReadTextToEndAsync(process.StandardError!);
             Assert.True(await ExitCodeAsync(process) == 0, await errors);
-            return JsonSerializer.Deserialize<Dictionary<string, bool>>(await output)!;
+            return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await output)!;
         }
 
         async Task CheckAsync()
         {
-            string[] allowed = ["ownRead", "ownList", "scratchRead", "scratchWrite", "scratchDelete", "systemRead"];
-            string[] denied = ["ownWrite", "ownDelete", "usersRead", "usersList", "usersWrite", "profileList", "lowProbe"];
+            string[] allowed = ["ownRead", "ownList", "scratchRead", "systemRead"];
+            string[] denied = ["ownWrite", "ownDelete", "usersRead", "usersStat", "usersList", "usersWrite", "profileList", "worldRead", "scratchWrite", "scratchDelete", "lowProbe"];
             foreach (var lowIntegrity in new[] { true, false })
             {
-                File.WriteAllText(Path.Combine(scratch, "existing.txt"), "old");
-                File.Delete(Path.Combine(scratch, "made.txt"));
                 var result = await RunAsync(restricted: true, lowIntegrity);
-                foreach (var name in allowed) Assert.True(result[name], name + " low=" + lowIntegrity);
-                foreach (var name in denied) Assert.False(result[name], name + " low=" + lowIntegrity);
-                Assert.Equal("by the helper", File.ReadAllText(Path.Combine(scratch, "made.txt")));
+                foreach (var name in allowed) Assert.True(result[name].GetBoolean(), name + " low=" + lowIntegrity);
+                foreach (var name in denied) Assert.False(result[name].GetBoolean(), name + " low=" + lowIntegrity);
+                // Node 24 seeds its random numbers through CryptAcquireContext; that it runs at all shows the token lets it.
+                Assert.Equal(16, result["random"].GetInt32());
+                Assert.Equal(["existing.txt"], Directory.GetFileSystemEntries(scratch).Select(Path.GetFileName));
+                Assert.Equal("old", File.ReadAllText(Path.Combine(scratch, "existing.txt")));
                 Assert.Equal("part of the helper", File.ReadAllText(folder.File("resource.txt")));
-                Assert.Equal(["document.txt", "scratch"], Directory.GetFileSystemEntries(users.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+                Assert.Equal(["document.txt", "scratch", "world"], Directory.GetFileSystemEntries(users.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
                 Assert.False(File.Exists(lowProbe));
             }
 
             // The control: at low integrity alone the same child reads all of it, and writes where
             // Windows labels a folder "low", but nowhere else.
-            File.WriteAllText(Path.Combine(scratch, "existing.txt"), "old");
             var unrestricted = await RunAsync(restricted: false, lowIntegrity: true);
-            foreach (var name in new[] { "ownRead", "ownList", "usersRead", "usersList", "profileList", "scratchRead", "scratchWrite", "systemRead" })
-                Assert.True(unrestricted[name], name);
-            foreach (var name in new[] { "ownWrite", "ownDelete", "usersWrite" }) Assert.False(unrestricted[name], name);
-            if (lowProbe != "-") Assert.True(unrestricted["lowProbe"]);
+            foreach (var name in new[] { "ownRead", "ownList", "usersRead", "usersStat", "usersList", "profileList", "worldRead", "scratchRead", "scratchWrite", "scratchDelete", "systemRead" })
+                Assert.True(unrestricted[name].GetBoolean(), name);
+            foreach (var name in new[] { "ownWrite", "ownDelete", "usersWrite" }) Assert.False(unrestricted[name].GetBoolean(), name);
+            if (lowProbe != "-") Assert.True(unrestricted["lowProbe"].GetBoolean());
         }
+    }
+
+    [Fact]
+    public async Task RestrictedChildCannotReadTheUsersRegistryHive()
+    {
+        // reg.exe is the registry's own command-line tool: plain Win32, no Node in between. HKEY_CURRENT_USER
+        // is where the user's programs keep their settings, saved sessions and recent files. Nothing is changed.
+        async Task<int> QueryAsync(string key, bool restricted)
+        {
+            using var process = SandboxedProcess.Start(new SandboxedProcessOptions
+            {
+                Executable = Path.Combine(Environment.SystemDirectory, "reg.exe"),
+                Arguments = ["query", key, "/ve"],
+                WorkingDirectory = Environment.SystemDirectory,
+                Environment = SystemEnvironment(),
+                RestrictedToken = restricted,
+            });
+            var output = ReadTextToEndAsync(process.StandardOutput);
+            var errors = ReadTextToEndAsync(process.StandardError!);
+            var code = await ExitCodeAsync(process);
+            _ = await output;
+            _ = await errors;
+            return code;
+        }
+
+        Assert.NotEqual(0, await QueryAsync(@"HKCU\Software", restricted: true));
+        Assert.NotEqual(0, await QueryAsync(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", restricted: true));
+        // The controls: the tool works under this token (the machine's hive is readable for every program),
+        // and at low integrity alone the user's hive is wide open.
+        Assert.Equal(0, await QueryAsync(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", restricted: true));
+        Assert.Equal(0, await QueryAsync(@"HKCU\Software", restricted: false));
+    }
+
+    [Fact]
+    public async Task RestrictedChildHasTheTokenTheReadmeDescribes()
+    {
+        using var folder = new TempDirectory();
+        using var first = StartNode(folder, StayAlive);
+        using var second = StartNode(folder, StayAlive);
+        Assert.Equal("ready", await ReadLineAsync(first.StandardOutput));
+        Assert.Equal("ready", await ReadLineAsync(second.StandardOutput));
+        var token = PlatformTokenReader.Read(first.ProcessId);
+        var other = PlatformTokenReader.Read(second.ProcessId);
+        using var identity = WindowsIdentity.GetCurrent();
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var restrictedCode = new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null);
+        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+
+        // Check 1: the user's own identity only denies; Administrators, when the user has it at all, likewise.
+        Assert.Equal(identity.User, token.User);
+        Assert.True(token.UserIsDenyOnly);
+        Assert.DoesNotContain(administrators, token.EnabledGroups);
+        Assert.Contains(users, token.EnabledGroups);
+        // Check 2: the Users group, RESTRICTED and an identity of this child alone. Not Everyone, not the logon session.
+        Assert.Equal(3, token.RestrictingSids.Count);
+        Assert.Contains(users, token.RestrictingSids);
+        Assert.Contains(restrictedCode, token.RestrictingSids);
+        var own = Assert.Single(token.RestrictingSids, sid => sid.Value.StartsWith("S-1-0-", StringComparison.Ordinal));
+        var othersOwn = Assert.Single(other.RestrictingSids, sid => sid.Value.StartsWith("S-1-0-", StringComparison.Ordinal));
+        Assert.NotEqual(own, othersOwn);
+        // The default access list: the logon session (it passes check 1), SYSTEM and the child's own identity
+        // (it passes check 2). This is what lets the child open its own token, which Node 24 needs.
+        Assert.NotNull(token.LogonSession);
+        Assert.Contains(token.LogonSession, token.EnabledGroups);
+        Assert.Equal(new[] { token.LogonSession, system, own }.Select(sid => sid.Value).Order(StringComparer.Ordinal),
+            token.DefaultAccessList.Select(sid => sid.Value).Order(StringComparer.Ordinal));
+        Assert.Equal(0x1000u, token.IntegrityLevel);
+        // Every privilege is gone but the one each program needs to walk folders.
+        Assert.Equal(["SeChangeNotifyPrivilege"], token.Privileges);
+
+        // Low integrity alone: the user stays enabled, nothing restricts, but Administrators and the privileges are gone too.
+        using var low = StartNode(folder, StayAlive, null, options => options with { RestrictedToken = false });
+        Assert.Equal("ready", await ReadLineAsync(low.StandardOutput));
+        var lowToken = PlatformTokenReader.Read(low.ProcessId);
+        Assert.False(lowToken.UserIsDenyOnly);
+        Assert.Empty(lowToken.RestrictingSids);
+        Assert.DoesNotContain(administrators, lowToken.EnabledGroups);
+        Assert.Equal(0x1000u, lowToken.IntegrityLevel);
+        Assert.Equal(["SeChangeNotifyPrivilege"], lowToken.Privileges);
+    }
+
+    [Fact]
+    public async Task OneRestrictedChildCannotOpenAnotherNorTheProgramThatStartedIt()
+    {
+        // process.kill(pid, 0) sends nothing: Node opens the process (with the right to end it) and reports
+        // EPERM when Windows refuses that. A helper holds one account's secrets; another helper must not reach it.
+        using var folder = new TempDirectory();
+        const string script = """
+            const attempt = pid => { try { process.kill(pid, 0); return 'opened'; } catch (error) { return error.code; } };
+            process.stdout.write('ready\n');
+            require('node:readline').createInterface({input: process.stdin}).on('line', line =>
+              process.stdout.write(JSON.stringify(line.split(' ').map(Number).map(attempt)) + '\n'));
+            """;
+        async Task<string[]> AskAsync(SandboxedProcess process, params int[] targets)
+        {
+            Assert.True(process.TryWriteStandardInput(Encoding.UTF8.GetBytes(string.Join(' ', targets) + "\n")));
+            return JsonSerializer.Deserialize<string[]>((await ReadLineAsync(process.StandardOutput))!)!;
+        }
+
+        using var first = StartNode(folder, script);
+        using var second = StartNode(folder, script);
+        Assert.Equal("ready", await ReadLineAsync(first.StandardOutput));
+        Assert.Equal("ready", await ReadLineAsync(second.StandardOutput));
+        Assert.Equal(["opened", "EPERM", "EPERM"], await AskAsync(first, first.ProcessId, second.ProcessId, Environment.ProcessId));
+        Assert.Equal(["EPERM", "opened", "EPERM"], await AskAsync(second, first.ProcessId, second.ProcessId, Environment.ProcessId));
+        Assert.True(first.IsRunning);
+        Assert.True(second.IsRunning);
+
+        // The control: two children at low integrity alone open each other (same user, same level).
+        using var third = StartNode(folder, script, null, options => options with { RestrictedToken = false });
+        using var fourth = StartNode(folder, script, null, options => options with { RestrictedToken = false });
+        Assert.Equal("ready", await ReadLineAsync(third.StandardOutput));
+        Assert.Equal("ready", await ReadLineAsync(fourth.StandardOutput));
+        Assert.Equal(["opened", "opened"], await AskAsync(third, third.ProcessId, fourth.ProcessId));
+        // Such a child, like any ordinary program of the user, can also open a restricted one: the token
+        // confines what a restricted child reaches, it does not hide the child from the user's other programs.
+        Assert.Equal(["opened"], await AskAsync(third, first.ProcessId));
     }
 
     [Fact]
@@ -305,7 +529,7 @@ public sealed class PlatformSandboxedProcessTests
         }
         finally
         {
-            _ = CredentialStore.Delete(target);
+            RemoveCredential(target);
         }
     }
 
@@ -377,6 +601,14 @@ public sealed class PlatformSandboxedProcessTests
         Assert.True(PlatformNative.IsProcessInJob(handle, 0, out var inJob));
         Assert.NotEqual(0, inJob);
         Assert.Equal(0x1000u, IntegrityLevel(handle)); // SECURITY_MANDATORY_LOW_RID
+        // What Windows reports about the job, not what was asked for: it dies with its last handle, a crash
+        // ends the child without a dialog, one process, and no flag that would let a process leave the job.
+        var limits = process.QueryJobLimits();
+        Assert.Equal(PlatformNative.JobObjectLimitKillOnJobClose | PlatformNative.JobObjectLimitDieOnUnhandledException | PlatformNative.JobObjectLimitActiveProcess,
+            limits.LimitFlags);
+        Assert.Equal(0u, limits.LimitFlags & (PlatformNative.JobObjectLimitBreakawayOk | PlatformNative.JobObjectLimitSilentBreakawayOk));
+        Assert.Equal(1u, limits.ActiveProcessLimit);
+        Assert.Equal(process.UserInterfaceRestricted ? PlatformNative.JobObjectUiLimitAll : 0u, limits.UserInterfaceRestrictions);
         Assert.True(process.IsRunning);
         Assert.False(process.Exited.IsCompleted);
         Assert.Equal(process.ProcessId, process.Identity.ProcessId);

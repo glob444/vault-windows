@@ -43,11 +43,12 @@ internal sealed record SandboxedProcessOptions
     public bool LowIntegrity { get; init; } = true;
 
     /// <summary>
-    /// Run the child with a restricted token: it can open only what Windows opens to every
-    /// program (the system folders, <c>Program Files</c>) and what was opened to it with
-    /// <see cref="PlatformFiles.AllowRestrictedAccess"/>. The user's own files and the user's
-    /// Credential Manager entries are closed to it. Such a child cannot have a console; its three
-    /// standard streams are the pipes. README.md says what a Node child needs to start this way.
+    /// Run the child with a restricted token: it can open only what Windows opens to the Users
+    /// group (the system folders, <c>Program Files</c>) and what was opened to it with
+    /// <see cref="PlatformFiles.AllowRestrictedAccess"/>. The user's own files, the user's
+    /// registry hive and the user's Credential Manager entries are closed to it, and it can write
+    /// nowhere. Such a child cannot have a console; its three standard streams are the pipes.
+    /// README.md says what a Node child needs to start this way.
     /// </summary>
     public bool RestrictedToken { get; init; } = true;
 
@@ -61,8 +62,14 @@ internal sealed record SandboxedProcessOptions
     public bool DiscardStandardError { get; init; }
 }
 
+/// <summary>What Windows reports about the job a <see cref="SandboxedProcess"/> runs in.</summary>
+/// <param name="LimitFlags">The <c>JOB_OBJECT_LIMIT_*</c> flags in force.</param>
+/// <param name="ActiveProcessLimit">How many processes the job may hold; meaningful with <c>JOB_OBJECT_LIMIT_ACTIVE_PROCESS</c>.</param>
+/// <param name="UserInterfaceRestrictions">The <c>JOB_OBJECT_UILIMIT_*</c> flags in force.</param>
+internal sealed record SandboxedJobLimits(uint LimitFlags, uint ActiveProcessLimit, uint UserInterfaceRestrictions);
+
 /// <summary>
-/// A child process confined by a job object and, optionally, a low-integrity token, with its
+/// A child process confined by a job object and, optionally, a low-integrity and a restricted token, with its
 /// standard streams connected to pipes. It replaces <c>Process</c> + <c>sandbox-exec</c> in
 /// NodeHelperProcess.swift. Read README.md for exactly what the confinement stops and what it
 /// does not. Disposing the object kills the child; so does the end of the Vault process.
@@ -147,6 +154,26 @@ internal sealed class SandboxedProcess : IDisposable
                 if (disposed) return !watcher.Task.IsCompleted;
                 return PlatformNative.WaitForSingleObject(process, 0) == PlatformNative.WaitTimeout;
             }
+        }
+    }
+
+    /// <summary>
+    /// Reads back from Windows the limits of the job the child runs in (for tests and diagnostics):
+    /// what is in force, not what was asked for.
+    /// </summary>
+    public unsafe SandboxedJobLimits QueryJobLimits()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            PlatformNative.JobObjectExtendedLimitInformationData limits = default;
+            if (!PlatformNative.QueryInformationJobObject(job, PlatformNative.JobObjectExtendedLimitInformation, &limits,
+                    (uint)sizeof(PlatformNative.JobObjectExtendedLimitInformationData), null))
+                throw PlatformException.FromLastError("QueryInformationJobObject");
+            uint restrictions = 0;
+            if (!PlatformNative.QueryInformationJobObject(job, PlatformNative.JobObjectBasicUiRestrictions, &restrictions, sizeof(uint), null))
+                throw PlatformException.FromLastError("QueryInformationJobObject");
+            return new SandboxedJobLimits(limits.BasicLimitInformation.LimitFlags, limits.BasicLimitInformation.ActiveProcessLimit, restrictions);
         }
     }
 
@@ -390,14 +417,27 @@ internal sealed class SandboxedProcess : IDisposable
 
     /// <summary>
     /// A copy of Vault's own token with every privilege removed (except the one all programs need
-    /// to walk folders). Windows lets a program start a child with such a reduced copy of its own
-    /// token without any special right.
-    /// <para><paramref name="restricted"/> adds "restricting" identities: Windows then grants the
-    /// child access to an object only if the object's access list also grants it to one of them.
-    /// They are Everyone, the Users group, RESTRICTED and this logon session (needed to use the
-    /// desktop the child is started on). The user's own identity is deliberately not among them,
-    /// so what is the user's alone (the profile, the registry hive, the stored credentials) is
-    /// closed to the child.</para>
+    /// to walk folders) and the Administrators group switched to "deny only": the child never acts
+    /// as an administrator, also when Vault itself was started elevated. Windows lets a program
+    /// start a child with such a reduced copy of its own token without any special right.
+    /// <para><paramref name="restricted"/> makes Windows check every access of the child twice,
+    /// and both checks must pass:</para>
+    /// <list type="number">
+    /// <item>The ordinary check, with the user's own identity switched to "deny only". What is
+    /// granted to the user alone (the profile, the registry hive under HKEY_CURRENT_USER) no longer
+    /// passes; only what is granted to one of the user's groups does.</item>
+    /// <item>The check against the "restricting" identities: the Users group (the system
+    /// libraries, <c>Program Files</c> and what <see cref="PlatformFiles.AllowRestrictedAccess"/>
+    /// opened), RESTRICTED (without it no program starts at all: measured) and one identity made
+    /// up for this child alone. Everyone and the logon session, which the list once held, are not
+    /// in it: Node does not need them, and each opened more (see README.md).</item>
+    /// </list>
+    /// <para>The made-up identity exists for the token's default access list, which Windows stamps
+    /// on everything the child creates and on the child's own process, threads and token: the list
+    /// names the logon session (for check 1), SYSTEM and that identity (for check 2). Without an
+    /// entry that passes both checks the child cannot open even its own token, and programs that
+    /// need to (CryptAcquireContext does, and through it the OpenSSL of Node 24) fail at start-up.
+    /// Because the identity is new for every child, one sandboxed child cannot open another.</para>
     /// <para><paramref name="lowIntegrity"/> lowers the integrity level to "low".</para>
     /// </summary>
     private static unsafe SafeKernelHandle CreateChildToken(bool lowIntegrity, bool restricted)
@@ -413,31 +453,42 @@ internal sealed class SandboxedProcess : IDisposable
         using (own)
         {
             SafeKernelHandle reduced;
-            byte[] everyone = Binary(WellKnownSidType.WorldSid), users = Binary(WellKnownSidType.BuiltinUsersSid), code = Binary(WellKnownSidType.RestrictedCodeSid);
+            byte[] administrators = Binary(WellKnownSidType.BuiltinAdministratorsSid), users = Binary(WellKnownSidType.BuiltinUsersSid),
+                code = Binary(WellKnownSidType.RestrictedCodeSid), user = PlatformFiles.CurrentUserSidBytes(), child = NewChildSid();
+            // A token without a logon session (none is known among the user's own programs) keeps the
+            // user's identity enabled: the default access list then has nothing else for check 1.
             var session = restricted ? LogonSessionSid(own) : null;
-            fixed (byte* everyoneSid = everyone, usersSid = users, codeSid = code, sessionSid = session)
+            fixed (byte* administratorsSid = administrators, usersSid = users, codeSid = code, userSid = user, childSid = child)
             {
-                var restricting = stackalloc PlatformNative.SidAndAttributes[4];
-                restricting[0] = new PlatformNative.SidAndAttributes { Sid = (nint)everyoneSid };
-                restricting[1] = new PlatformNative.SidAndAttributes { Sid = (nint)usersSid };
-                restricting[2] = new PlatformNative.SidAndAttributes { Sid = (nint)codeSid };
-                restricting[3] = new PlatformNative.SidAndAttributes { Sid = (nint)sessionSid };
-                var count = !restricted ? 0u : session is null ? 3u : 4u;
-                if (!PlatformNative.CreateRestrictedToken(own, PlatformNative.DisableMaxPrivilege, 0, 0, 0, 0, count, count == 0 ? 0 : (nint)restricting, out reduced))
+                // Identities the token does not hold are ignored by Windows.
+                var denyOnly = stackalloc PlatformNative.SidAndAttributes[2];
+                denyOnly[0] = new PlatformNative.SidAndAttributes { Sid = (nint)administratorsSid };
+                denyOnly[1] = new PlatformNative.SidAndAttributes { Sid = (nint)userSid };
+                var denyOnlyCount = session is null ? 1u : 2u;
+                var restricting = stackalloc PlatformNative.SidAndAttributes[3];
+                restricting[0] = new PlatformNative.SidAndAttributes { Sid = (nint)usersSid };
+                restricting[1] = new PlatformNative.SidAndAttributes { Sid = (nint)codeSid };
+                restricting[2] = new PlatformNative.SidAndAttributes { Sid = (nint)childSid };
+                var count = restricted ? 3u : 0u;
+                if (!PlatformNative.CreateRestrictedToken(own, PlatformNative.DisableMaxPrivilege, denyOnlyCount, (nint)denyOnly, 0, 0, count,
+                        count == 0 ? 0 : (nint)restricting, out reduced))
                 {
                     var error = Marshal.GetLastPInvokeError();
                     reduced.Dispose();
                     throw new PlatformException("CreateRestrictedToken", error);
                 }
             }
-            if (!lowIntegrity) return reduced;
             try
             {
-                // S-1-16-4096, the low mandatory level: revision 1, one sub-authority, authority 16.
-                var sid = stackalloc byte[12] { 1, 1, 0, 0, 0, 0, 0, 16, 0x00, 0x10, 0x00, 0x00 };
-                var label = new PlatformNative.SidAndAttributes { Sid = (nint)sid, Attributes = PlatformNative.SeGroupIntegrity };
-                if (!PlatformNative.SetTokenInformation(reduced, PlatformNative.TokenIntegrityLevel, &label, (uint)sizeof(PlatformNative.SidAndAttributes) + 12))
-                    throw PlatformException.FromLastError("SetTokenInformation");
+                if (restricted) SetDefaultAccessList(reduced, session ?? user, child);
+                if (lowIntegrity)
+                {
+                    // S-1-16-4096, the low mandatory level: revision 1, one sub-authority, authority 16.
+                    var sid = stackalloc byte[12] { 1, 1, 0, 0, 0, 0, 0, 16, 0x00, 0x10, 0x00, 0x00 };
+                    var label = new PlatformNative.SidAndAttributes { Sid = (nint)sid, Attributes = PlatformNative.SeGroupIntegrity };
+                    if (!PlatformNative.SetTokenInformation(reduced, PlatformNative.TokenIntegrityLevel, &label, (uint)sizeof(PlatformNative.SidAndAttributes) + 12))
+                        throw PlatformException.FromLastError("SetTokenInformation");
+                }
                 return reduced;
             }
             catch
@@ -446,6 +497,46 @@ internal sealed class SandboxedProcess : IDisposable
                 throw;
             }
         }
+    }
+
+    /// <summary>
+    /// The access list Windows puts on what the child creates without saying otherwise, and on the
+    /// child's own process, threads and token: full access for <paramref name="ordinary"/> (an
+    /// identity the child holds enabled: its logon session), for SYSTEM and for the child's own
+    /// made-up identity. Nobody else is named, the Administrators group included.
+    /// </summary>
+    private static unsafe void SetDefaultAccessList(SafeKernelHandle token, byte[] ordinary, byte[] child)
+    {
+        var sddl = $"D:(A;;GA;;;{new SecurityIdentifier(ordinary, 0).Value})(A;;GA;;;SY)(A;;GA;;;{new SecurityIdentifier(child, 0).Value})";
+        if (!PlatformNative.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out var descriptor, 0))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            descriptor.Dispose();
+            throw new PlatformException("ConvertStringSecurityDescriptorToSecurityDescriptor", error);
+        }
+        using (descriptor)
+        {
+            if (!PlatformNative.GetSecurityDescriptorDacl(descriptor.DangerousGetHandle(), out var present, out var list, out _) || present == 0 || list == 0)
+                throw PlatformException.FromLastError("GetSecurityDescriptorDacl");
+            // TOKEN_DEFAULT_DACL is one pointer to the list.
+            if (!PlatformNative.SetTokenInformation(token, PlatformNative.TokenDefaultDacl, &list, (uint)sizeof(nint)))
+                throw PlatformException.FromLastError("SetTokenInformation");
+        }
+    }
+
+    /// <summary>
+    /// An identity nobody else has: S-1-0-a-b-c-d with 128 random bits. Windows accepts any
+    /// well-formed identity in the restricting list of a token; this one is in no access list
+    /// anywhere, so it opens nothing but what the child itself creates.
+    /// </summary>
+    private static byte[] NewChildSid()
+    {
+        // Revision 1, four sub-authorities, authority 0 (the "null" authority), then the sub-authorities.
+        var sid = new byte[8 + 16];
+        sid[0] = 1;
+        sid[1] = 4;
+        RandomNumberGenerator.Fill(sid.AsSpan(8));
+        return sid;
     }
 
     private static byte[] Binary(WellKnownSidType type)

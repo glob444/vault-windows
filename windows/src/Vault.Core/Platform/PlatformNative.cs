@@ -97,6 +97,7 @@ internal static unsafe partial class PlatformNative
     internal const int ErrorOperationAborted = 995;
     internal const int ErrorIoPending = 997;
     internal const int ErrorNotFound = 1168;
+    internal const int ErrorRetry = 1237;
     internal const int ErrorInvalidWindowHandle = 1400;
     internal const int ErrorTimeout = 1460;
     internal const int ErrorReparsePointEncountered = 4395;
@@ -160,6 +161,7 @@ internal static unsafe partial class PlatformNative
     internal const int TokenUser = 1;
     internal const int TokenGroups = 2;
     internal const uint SeGroupLogonId = 0xC0000000;
+    internal const int TokenDefaultDacl = 6;
     internal const int TokenIntegrityLevel = 25;
     internal const uint DisableMaxPrivilege = 0x1;
     internal const uint SeGroupIntegrity = 0x20;
@@ -185,6 +187,8 @@ internal static unsafe partial class PlatformNative
     internal const int JobObjectExtendedLimitInformation = 9;
     internal const uint JobObjectLimitActiveProcess = 0x0008;
     internal const uint JobObjectLimitDieOnUnhandledException = 0x0400;
+    internal const uint JobObjectLimitBreakawayOk = 0x0800;
+    internal const uint JobObjectLimitSilentBreakawayOk = 0x1000;
     internal const uint JobObjectLimitKillOnJobClose = 0x2000;
     internal const uint JobObjectUiLimitAll = 0xFF;
     internal const int ProcessBasicInformationClass = 0;
@@ -541,6 +545,10 @@ internal static unsafe partial class PlatformNative
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool QueryInformationJobObject(SafeHandle job, int informationClass, void* information, uint informationLength, uint* returnLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool TerminateJobObject(SafeHandle job, uint exitCode);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -622,6 +630,11 @@ internal static unsafe partial class PlatformNative
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool ConvertSecurityDescriptorToStringSecurityDescriptorW(nint securityDescriptor, uint revision, uint securityInformation,
+        out SafeLocalMemoryHandle stringSecurityDescriptor, nint stringSecurityDescriptorLength);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetSecurityDescriptorDacl(nint securityDescriptor, out int present, out nint dacl, out int defaulted);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
@@ -651,6 +664,10 @@ internal static unsafe partial class PlatformNative
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool CredDeleteW(string targetName, uint type, uint flags);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CredEnumerateW(string? filter, uint flags, out uint count, out nint credentials);
 
     [LibraryImport("advapi32.dll")]
     internal static partial void CredFree(nint buffer);

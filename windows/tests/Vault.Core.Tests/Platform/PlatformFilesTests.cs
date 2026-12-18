@@ -595,23 +595,24 @@ public sealed class PlatformFilesTests
     }
 
     [Fact]
-    public async Task AllowRestrictedAccessAddsOneEntryForRestrictedChildrenAndChangesNothingElse()
+    public async Task AllowRestrictedAccessAddsOneReadEntryForTheUsersGroupAndChangesNothingElse()
     {
         using var folder = new TempDirectory();
         var tree = folder.File("helper");
         Directory.CreateDirectory(Path.Combine(tree, "inner"));
         File.WriteAllText(Path.Combine(tree, "inner", "existing.js"), "x");
-        var restricted = new SecurityIdentifier(WellKnownSidType.RestrictedCodeSid, null);
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
         static List<FileSystemAccessRule> Rules(FileSystemSecurity security) =>
             [.. security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()];
         var before = Rules(new DirectoryInfo(tree).GetAccessControl());
-        Assert.DoesNotContain(before, rule => rule.IdentityReference.Equals(restricted));
+        Assert.DoesNotContain(before, rule => rule.IdentityReference.Equals(users));
 
         PlatformFiles.AllowRestrictedAccess(tree);
         PlatformFiles.AllowRestrictedAccess(tree); // again: nothing is added twice
         var after = Rules(new DirectoryInfo(tree).GetAccessControl());
-        var added = Assert.Single(after, rule => rule.IdentityReference.Equals(restricted));
+        var added = Assert.Single(after, rule => rule.IdentityReference.Equals(users));
         Assert.Equal(AccessControlType.Allow, added.AccessControlType);
+        // Read and execute, never more: a restricted child can write nowhere.
         Assert.Equal(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, added.FileSystemRights);
         Assert.Equal(InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, added.InheritanceFlags);
         Assert.False(added.IsInherited);
@@ -628,21 +629,42 @@ public sealed class PlatformFilesTests
         File.WriteAllText(Path.Combine(tree, "later.js"), "x");
         foreach (var file in new[] { Path.Combine(tree, "inner", "existing.js"), Path.Combine(tree, "later.js") })
         {
-            var inherited = Assert.Single(Rules(new FileInfo(file).GetAccessControl()), rule => rule.IdentityReference.Equals(restricted));
+            var inherited = Assert.Single(Rules(new FileInfo(file).GetAccessControl()), rule => rule.IdentityReference.Equals(users));
             Assert.True(inherited.IsInherited);
             Assert.Equal(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, inherited.FileSystemRights);
         }
+        // Inside an opened tree there is nothing to add, for a folder or for a file.
+        PlatformFiles.AllowRestrictedAccess(Path.Combine(tree, "inner"));
+        PlatformFiles.AllowRestrictedAccess(Path.Combine(tree, "later.js"));
+        Assert.All(Rules(new DirectoryInfo(Path.Combine(tree, "inner")).GetAccessControl()), rule => Assert.True(rule.IsInherited));
+        Assert.All(Rules(new FileInfo(Path.Combine(tree, "later.js")).GetAccessControl()), rule => Assert.True(rule.IsInherited));
 
-        // Writing is a wider entry in place of the first; a single file gets one that is not inheritable.
-        PlatformFiles.AllowRestrictedAccess(tree, write: true);
-        var wide = Assert.Single(Rules(new DirectoryInfo(tree).GetAccessControl()), rule => rule.IdentityReference.Equals(restricted));
-        Assert.Equal(FileSystemRights.Modify | FileSystemRights.Synchronize, wide.FileSystemRights);
+        // A single file gets an entry that is not inheritable.
         var single = folder.File("single.bin");
         File.WriteAllText(single, "x");
         PlatformFiles.AllowRestrictedAccess(single);
-        var onFile = Assert.Single(Rules(new FileInfo(single).GetAccessControl()), rule => rule.IdentityReference.Equals(restricted));
+        var onFile = Assert.Single(Rules(new FileInfo(single).GetAccessControl()), rule => rule.IdentityReference.Equals(users));
         Assert.Equal(InheritanceFlags.None, onFile.InheritanceFlags);
         Assert.False(onFile.IsInherited);
+
+        // A folder that the Users group can already read, in the two-entry shape Windows gives Program Files
+        // (one entry for the folder, one with generic rights for what is inside), is left exactly as it is.
+        var installed = folder.File("installed");
+        Directory.CreateDirectory(installed);
+        var shape = new DirectorySecurity();
+        shape.SetSecurityDescriptorSddlForm($"D:P(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICI;FA;;;{PlatformFiles.CurrentUserSid})");
+        new DirectoryInfo(installed).SetAccessControl(shape);
+        var shaped = new DirectoryInfo(installed).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        PlatformFiles.AllowRestrictedAccess(installed);
+        Assert.Equal(shaped, new DirectoryInfo(installed).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+        // Readable for the folder alone is not enough: the content would stay closed, so the entry is added.
+        var shallow = folder.File("shallow");
+        Directory.CreateDirectory(shallow);
+        shape.SetSecurityDescriptorSddlForm($"D:P(A;;0x1200a9;;;BU)(A;OICI;FA;;;{PlatformFiles.CurrentUserSid})");
+        new DirectoryInfo(shallow).SetAccessControl(shape);
+        PlatformFiles.AllowRestrictedAccess(shallow);
+        Assert.Contains(Rules(new DirectoryInfo(shallow).GetAccessControl()), rule => rule.IdentityReference.Equals(users)
+            && rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit));
 
         // It combines with the owner-only list, and the result is no longer "the user alone".
         var locked = folder.File("locked");
@@ -662,6 +684,174 @@ public sealed class PlatformFilesTests
             var refused = Assert.Throws<PlatformException>(() => PlatformFiles.AllowRestrictedAccess(link));
             Assert.Equal(PlatformNative.ErrorReparsePointEncountered, refused.NativeErrorCode);
             refused = Assert.Throws<PlatformException>(() => PlatformFiles.DenyLowIntegrityAccess(link));
+            Assert.Equal(PlatformNative.ErrorReparsePointEncountered, refused.NativeErrorCode);
+            Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(link));
+        }
+        finally { PlatformTestSupport.RemoveJunction(link); }
+    }
+
+    /// <summary>
+    /// The label on Vault's data folder must hold for every file in it, however the storage code creates and
+    /// replaces them. The steps are those of AtomicFileWriter and VaultRecovery; that a low-integrity process is
+    /// really kept out of such files is tested with the real helper in PlatformSandboxedProcessTests and
+    /// HelperConfinementTests.
+    /// </summary>
+    [Fact]
+    public void DenyLowIntegrityAccessCoversATreeThroughEveryWayVaultWritesItsFiles()
+    {
+        using var folder = new TempDirectory();
+        var vault = folder.File("Vault");
+        var store = Path.Combine(vault, "vault.bin");
+        Directory.CreateDirectory(Path.Combine(vault, "Kept", "2026"));
+        Directory.CreateDirectory(Path.Combine(vault, "Attachments"));
+        File.WriteAllText(store, "first");
+        File.WriteAllText(Path.Combine(vault, "Kept", "2026", "old.bin"), "x");
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(vault));
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(store));
+
+        PlatformFiles.DenyLowIntegrityAccess(vault);
+        // Everything that was there.
+        foreach (var inside in new[] { "", "vault.bin", "Kept", Path.Combine("Kept", "2026"), Path.Combine("Kept", "2026", "old.bin"), "Attachments" })
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, inside)), inside);
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(folder.Path)); // the parent is untouched
+
+        // Everything created later, with or without an access list of its own.
+        File.WriteAllText(Path.Combine(vault, "Attachments", "new.png"), "x");
+        Directory.CreateDirectory(Path.Combine(vault, "Attachments", "sub"));
+        File.WriteAllText(Path.Combine(vault, "Attachments", "sub", "deep.png"), "x");
+        foreach (var inside in new[] { Path.Combine("Attachments", "new.png"), Path.Combine("Attachments", "sub"), Path.Combine("Attachments", "sub", "deep.png") })
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, inside)), inside);
+
+        // The atomic replace of AtomicFileWriter: staged file (user-only access list), hard link to the old
+        // bytes, rename over the target. The new file, the kept old one and the target name are all labelled.
+        var staged = Path.Combine(vault, ".vault.bin.staged.tmp");
+        var previous = Path.Combine(vault, "vault.bin.previous");
+        using (var descriptor = PlatformFiles.CreateExclusive(staged, currentUserOnly: true))
+        {
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(staged));
+            PlatformFiles.Write(descriptor, "second"u8);
+            PlatformFiles.Flush(descriptor);
+            PlatformFiles.CreateHardLink(store, previous);
+            PlatformFiles.Rename(staged, store);
+        }
+        Assert.Equal("second", File.ReadAllText(store));
+        Assert.Equal("first", File.ReadAllText(previous));
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(store));
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(previous));
+        Assert.True(PlatformFiles.IsRestrictedToCurrentUser(store)); // the replacement kept its own access list as well
+
+        // Changing access lists, renaming and exchanging inside the tree leave the label alone.
+        PlatformFiles.RestrictToCurrentUser(previous);
+        PlatformFiles.RestrictToCurrentUser(vault);
+        PlatformFiles.RenameNoReplace(previous, Path.Combine(vault, "Kept", "vault.bin.1"));
+        PlatformFiles.Exchange(Path.Combine(vault, "Kept"), Path.Combine(vault, "Attachments"));
+        foreach (var inside in new[] { "", "vault.bin", "Kept", "Attachments", Path.Combine("Attachments", "vault.bin.1"), Path.Combine("Attachments", "2026", "old.bin"),
+                     Path.Combine("Kept", "new.png"), Path.Combine("Kept", "sub", "deep.png") })
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, inside)), inside);
+
+        // The one gap, by the design of Windows: what is MOVED in from outside keeps having no label, and a
+        // second call on the (already labelled) folder does nothing, so it does not repair that either.
+        var movedFile = Path.Combine(vault, "moved.bin");
+        var movedFolder = Path.Combine(vault, "Restored");
+        File.WriteAllText(folder.File("outside.bin"), "x");
+        Directory.CreateDirectory(folder.File("outside"));
+        File.WriteAllText(Path.Combine(folder.File("outside"), "inner.bin"), "x");
+        PlatformFiles.Rename(folder.File("outside.bin"), movedFile);
+        PlatformFiles.RenameNoReplace(folder.File("outside"), movedFolder);
+        PlatformFiles.DenyLowIntegrityAccess(vault);
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(movedFile));
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(movedFolder));
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(movedFolder, "inner.bin")));
+        // The remedy: label the moved item itself.
+        PlatformFiles.DenyLowIntegrityAccess(movedFile);
+        PlatformFiles.DenyLowIntegrityAccess(movedFolder);
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(movedFile));
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(movedFolder));
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(movedFolder, "inner.bin")));
+
+        // A folder that only allows low-integrity writes is not "denied"; the user still reads and writes everything.
+        var scratch = folder.File("scratch");
+        Directory.CreateDirectory(scratch);
+        PlatformFiles.AllowLowIntegrityWrites(scratch);
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(scratch));
+        File.WriteAllText(store, "third");
+        Assert.Equal("third", File.ReadAllText(store));
+        Assert.True(Assert.Throws<PlatformException>(() => PlatformFiles.IsLowIntegrityAccessDenied(folder.File("absent"))).IsNotFound);
+    }
+
+    /// <summary>
+    /// Vault keeps the Chrome profiles inside its data folder, and Chrome's sandboxed processes must reach them: that
+    /// one folder is taken out of the protection again. An item's own label must win over the one the folder above
+    /// hands down, whichever call comes first and whatever happens to the folder above afterwards.
+    /// </summary>
+    [Fact]
+    public async Task AllowLowIntegrityReadsTakesAFolderOutOfAProtectedTreeInEitherOrder()
+    {
+        using var folder = new TempDirectory();
+        foreach (var exemptFirst in new[] { false, true })
+        {
+            var vault = folder.File(exemptFirst ? "second" : "first");
+            var web = Path.Combine(vault, "Web"); // stands for the folder with the Chrome profiles
+            Directory.CreateDirectory(Path.Combine(web, "Account", "Default"));
+            File.WriteAllText(Path.Combine(web, "Account", "Default", "Preferences"), "{}");
+            File.WriteAllText(Path.Combine(vault, "vault.bin"), "x");
+            if (exemptFirst)
+            {
+                PlatformFiles.AllowLowIntegrityReads(web);
+                PlatformFiles.DenyLowIntegrityAccess(vault);
+            }
+            else
+            {
+                PlatformFiles.DenyLowIntegrityAccess(vault);
+                Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(web, "Account", "Default", "Preferences")));
+                PlatformFiles.AllowLowIntegrityReads(web);
+            }
+
+            void AssertState(string step)
+            {
+                foreach (var inside in new[] { "", "vault.bin" })
+                    Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, inside)), $"{step}: {inside}");
+                foreach (var inside in Directory.EnumerateFileSystemEntries(web, "*", SearchOption.AllDirectories).Append(web))
+                    Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(inside), $"{step}: {Path.GetRelativePath(vault, inside)}");
+            }
+            AssertState("after both calls");
+
+            // What is created later, on either side of the border.
+            Directory.CreateDirectory(Path.Combine(web, "Other", "Default"));
+            File.WriteAllText(Path.Combine(web, "Other", "Default", "Cookies"), "x");
+            File.WriteAllText(Path.Combine(web, "Account", "Local State"), "x");
+            File.WriteAllText(Path.Combine(vault, "later.bin"), "x");
+            Directory.CreateDirectory(Path.Combine(vault, "Kept"));
+            AssertState("created later");
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, "later.bin")));
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, "Kept")));
+
+            // Both calls again, as at every start of Vault: nothing changes.
+            PlatformFiles.DenyLowIntegrityAccess(vault);
+            PlatformFiles.AllowLowIntegrityReads(web);
+            AssertState("called again");
+
+            // The label of the folder above is replaced and set anew (Windows hands it down to everything inside
+            // once more): the folder taken out keeps its own.
+            PlatformFiles.AllowLowIntegrityWrites(vault);
+            Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(vault));
+            PlatformFiles.DenyLowIntegrityAccess(vault);
+            AssertState("label of the folder above set anew");
+            Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(Path.Combine(vault, "later.bin")));
+        }
+
+        // A single file can be taken out as well; the calls refuse a link and report a missing path.
+        var single = Path.Combine(folder.File("first"), "vault.bin");
+        PlatformFiles.AllowLowIntegrityReads(single);
+        Assert.False(PlatformFiles.IsLowIntegrityAccessDenied(single));
+        PlatformFiles.DenyLowIntegrityAccess(single);
+        Assert.True(PlatformFiles.IsLowIntegrityAccessDenied(single));
+        Assert.True(Assert.Throws<PlatformException>(() => PlatformFiles.AllowLowIntegrityReads(folder.File("absent"))).IsNotFound);
+        var link = folder.File("link");
+        await PlatformTestSupport.CreateJunctionAsync(link, folder.File("first"));
+        try
+        {
+            var refused = Assert.Throws<PlatformException>(() => PlatformFiles.AllowLowIntegrityReads(link));
             Assert.Equal(PlatformNative.ErrorReparsePointEncountered, refused.NativeErrorCode);
         }
         finally { PlatformTestSupport.RemoveJunction(link); }
