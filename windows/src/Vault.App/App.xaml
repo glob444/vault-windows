@@ -2,6 +2,15 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
+  <!--
+    No StartupUri: App.xaml.cs opens the windows (see PORTING.md, "App architecture", "Start-up and shutdown").
+    OnExplicitShutdown: closing the last window leaves Vault running behind its tray icon, as the Mac app
+    stays in the menu bar.
+
+    No merged dictionaries here on purpose. AppTheme.Initialize (called from App.OnStartup) merges
+    Design/DesignKit.xaml and the light, dark or high-contrast palette itself, so the app and the tests
+    load the resources through the same code. Do not add the kit here as well.
+  -->
   <Application.Resources>
   </Application.Resources>
 </Application>

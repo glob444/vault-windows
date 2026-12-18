@@ -13,17 +13,10 @@ xmlns:ui="clr-namespace:Vault.App.Design"
 
 Use the prefix `ui`, never `d` (that one is the Blend designer namespace).
 
-## Setup (App.xaml)
+## Setup
 
-```xml
-<Application.Resources>
-  <ResourceDictionary>
-    <ResourceDictionary.MergedDictionaries>
-      <ResourceDictionary Source="/Vault;component/Design/DesignKit.xaml" />
-    </ResourceDictionary.MergedDictionaries>
-  </ResourceDictionary>
-</Application.Resources>
-```
+`App.xaml` merges nothing: `AppTheme.Initialize` merges `Design/DesignKit.xaml` itself, so the app and the
+tests load the kit the same way (see "App architecture" in `windows\PORTING.md`).
 
 ```csharp
 // App.OnStartup, before the first window:
@@ -292,7 +285,8 @@ double-click; Enter is Done, Escape closes).
 
 ## Binding rules
 
-- View models derive from `ObservableObject` and set properties with `SetProperty(ref field, value)`;
+- In the app, observable classes derive from `ModelObject` (see "App architecture" in `windows\PORTING.md`,
+  which overrides this list where they differ). The kit's own `ObservableObject` works the same way: properties are set with `SetProperty(ref field, value)`;
   `@Published` becomes such a property, `didSet` the overload with a callback.
 - Buttons bind to commands: `RelayCommand` for synchronous work, `AsyncRelayCommand` for anything that
   awaits (it cannot run twice at once, disables its buttons while running, exposes `IsRunning` for a
