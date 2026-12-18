@@ -104,7 +104,7 @@
               <ColumnDefinition Width="8" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ContentPresenter ContentSource="Header" HorizontalAlignment="Right" VerticalAlignment="Center" RecognizesAccessKey="True"
+            <ContentPresenter ContentSource="Header" HorizontalAlignment="Right" VerticalAlignment="Center" RecognizesAccessKey="False"
                               TextElement.FontFamily="{x:Static ui:UiFonts.Ui}" TextElement.FontSize="13" />
             <ContentPresenter Grid.Column="2" VerticalAlignment="Center" />
           </Grid>

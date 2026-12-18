@@ -21,7 +21,7 @@
   <ControlTemplate x:Key="ButtonContentRow" TargetType="ContentControl">
     <StackPanel Orientation="Horizontal">
       <ui:SymbolIcon x:Name="Icon" Symbol="{TemplateBinding ui:Ui.Icon}" Margin="0,0,5,0" VerticalAlignment="Center" />
-      <ContentPresenter x:Name="Content" RecognizesAccessKey="True" VerticalAlignment="Center" />
+      <ContentPresenter x:Name="Content" RecognizesAccessKey="False" VerticalAlignment="Center" />
     </StackPanel>
     <ControlTemplate.Triggers>
       <Trigger Property="ui:Ui.Icon" Value="{x:Null}">

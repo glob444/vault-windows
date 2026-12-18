@@ -106,6 +106,47 @@ public sealed class KitTemplateTests
         finally { window.Close(); }
     });
 
+    [Fact]
+    public void UnderscoresInTitlesAreShownNotEatenAsAccessKeys() => StaTest.Run(() =>
+    {
+        // macOS has no access keys, and logins, group names and labels such as "shared_secret" contain underscores.
+        const string title = "main_trader shared_secret";
+        var menuItem = new MenuItem { Header = title };
+        var formRow = new HeaderedContentControl { Header = title, Content = new TextBox() };
+        formRow.SetResourceReference(FrameworkElement.StyleProperty, "FormRow");
+        var controls = new FrameworkElement[]
+        {
+            new Button { Content = title }, new CheckBox { Content = title }, new RadioButton { Content = title },
+            Styled(new Button { Content = title }, "ProminentButton"), Styled(new Button { Content = title }, "LinkButton"),
+            Styled(new Button { Content = title }, "QuietButton"), Styled(new Button { Content = title }, "RowButton"),
+            Styled(new Button { Content = title }, "ChipButton"), Styled(new Button { Content = title }, "ToolbarButton"),
+            Styled(new Button { Content = title }, "FooterLinkButton"), Styled(new Button { Content = title }, "ConfirmationPrimaryButton"),
+            Styled(new CheckBox { Content = title }, "Switch"), new Menu { Items = { menuItem } }, formRow,
+        };
+        var panel = new StackPanel();
+        foreach (var control in controls) _ = panel.Children.Add(control);
+        var window = new Window { Content = panel, Width = 500, Height = 500, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -10000, Top = -10000 };
+        window.Show();
+        try
+        {
+            StaTest.Flush();
+            foreach (var control in controls)
+            {
+                var all = Descendants(control).ToList();
+                var what = $"{control.GetType().Name} ({control.Style?.TargetType.Name ?? "default style"})";
+                Assert.True(!all.OfType<AccessText>().Any(), what + " treats an underscore as an access key");
+                Assert.True(all.OfType<TextBlock>().Any(block => block.Text == title), what + " does not show the title as written");
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    private static FrameworkElement Styled(FrameworkElement element, string style)
+    {
+        element.SetResourceReference(FrameworkElement.StyleProperty, style);
+        return element;
+    }
+
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); index++)

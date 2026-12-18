@@ -37,7 +37,7 @@
               <Border x:Name="Ring" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False"
                       CornerRadius="{TemplateBinding ui:Ui.CornerRadius, Converter={x:Static ui:Converters.InflateCornerRadius}, ConverterParameter=3}" />
             </Grid>
-            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Content" Value="{x:Null}">
@@ -121,7 +121,7 @@
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <!-- The Mac puts a switch's label before it. -->
-            <ContentPresenter x:Name="Label" Margin="0,0,8,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <ContentPresenter x:Name="Label" Margin="0,0,8,0" RecognizesAccessKey="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
             <Grid Grid.Column="1" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
               <ui:SwitchVisual x:Name="Track" IsOn="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"
                                OnBrush="{TemplateBinding Background}" OffBrush="{DynamicResource SwitchTrackOffBrush}"
@@ -182,7 +182,7 @@
               <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource LabelOnAccentBrush}" Visibility="Collapsed" />
               <Ellipse x:Name="Ring" Margin="-3" StrokeThickness="3" Stroke="{DynamicResource FocusRingBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
             </Grid>
-            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="True" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="6,0,0,0" RecognizesAccessKey="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Content" Value="{x:Null}">
