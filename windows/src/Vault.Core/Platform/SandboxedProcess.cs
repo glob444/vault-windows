@@ -480,7 +480,11 @@ internal sealed class SandboxedProcess : IDisposable
             }
             try
             {
-                if (restricted) SetDefaultAccessList(reduced, session ?? user, child);
+                // Always set, never inherited: Vault's own default list need not name anything the child holds
+                // enabled. With UAC off it names only Administrators (deny-only in the child), SYSTEM and the
+                // logon session (read and execute), and a child at low integrity then fails at start-up
+                // (STATUS_DLL_INIT_FAILED). The user's identity is enabled in a token that is not restricted.
+                SetDefaultAccessList(reduced, restricted ? session ?? user : user, child);
                 if (lowIntegrity)
                 {
                     // S-1-16-4096, the low mandatory level: revision 1, one sub-authority, authority 16.

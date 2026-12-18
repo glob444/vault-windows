@@ -374,7 +374,7 @@ Windows checks every access of such a child twice, once as usual and once agains
 | Restricting identity: Users | The system libraries and `Program Files` are open to this group. Without it no program starts (status `0xC0000135`, a library not found). It is also the identity `AllowRestrictedAccess` grants to. |
 | Restricting identity: RESTRICTED | Without it no program starts either (`0xC0000022`, access denied; with Everyone in its place `0xC0000142`). Which object needs it was not identified. |
 | Restricting identity: one made up for this child (`S-1-0-<128 random bits>`) | Names the child in its default access list (next line) without naming anything else: no access list anywhere contains it. Because it is new for every child, one sandboxed child cannot open another (tested). |
-| Default access list: the logon session, SYSTEM, the made-up identity | Windows stamps this list on the child's own process, threads and token and on what the child creates. The logon session passes the ordinary check, the made-up identity the restricting one. **This is what lets Node 24 start**, see below. Administrators and the user are not named. |
+| Default access list: the logon session, SYSTEM, the made-up identity | Windows stamps this list on the child's own process, threads and token and on what the child creates. The logon session passes the ordinary check, the made-up identity the restricting one. **This is what lets Node 24 start**, see below. Administrators and the user are not named. A token that is only lowered to low integrity (not restricted) gets a list too: the user, SYSTEM and the made-up identity, never Vault's own list (see below). |
 | Low integrity level | The second, independent barrier against writing, and the one `DenyLowIntegrityAccess` relies on. |
 
 Left out on purpose, though the earlier token had them in the restricting list: **Everyone**
@@ -489,6 +489,13 @@ Measured with the private Node 24.20.0 (`PlatformTestSupport.StartNode`,
    the logon session. Node 20 never failed: its OpenSSL uses `BCryptGenRandom`, which opens
    nothing. `SandboxedProcess` now sets the default access list itself (table above), so the
    child can open its own token wherever Vault runs.
+   The same holds for a child that is only at low integrity. With User Account Control off,
+   Vault's own default list names Administrators (deny-only in the child), SYSTEM and the logon
+   session with read and execute only. A low-integrity child that inherited it could not open
+   its own process and token fully, and every program, `cmd.exe` included, ended at once with
+   `STATUS_DLL_INIT_FAILED` (0xC0000142). So `SandboxedProcess` sets the list for every child
+   token. Tests run from Git Bash did not show this, because MSYS puts the user into the default
+   list of every process it starts.
 2. `Environment = ChildEnvironment.FromCurrent(ChildEnvironment.SystemNames)`. Without
    `SystemRoot` Node 24 fails with the same assertion whatever the token is (tested; the
    reason inside Windows was not traced further). A loopback TCP connection works (tested).
