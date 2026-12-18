@@ -147,6 +147,10 @@ public sealed class BrowserReceiptOverlay : IDisposable
         created.Content = root;
 
         content = view;
+        // At the top of the scroll area rather than stretched over it: a stretched view keeps the height of the
+        // panel when its content shrinks (a card folded or closed), so it would never report the change and the
+        // panel would keep its old size. At the top its height is its content's, which SizeChanged reports.
+        view.VerticalAlignment = VerticalAlignment.Top;
         view.SizeChanged += ContentSizeChanged;
         panel = created;
         Measure();
@@ -225,12 +229,22 @@ public sealed class BrowserReceiptOverlay : IDisposable
         trackedState = state;
         // The window only moved or changed size: the panel follows without asking Windows about processes again.
         if (trackedIsHost && panel is { IsVisible: true } && previous is not null && state.IsOnScreen && state.IsEnabled
-            && state == previous with { Bounds = state.Bounds })
+            && state == previous with { Bounds = state.Bounds } && IsLargeEnough(state.Bounds))
         {
             Place(state.Bounds);
             return;
         }
         Tick();
+    }
+
+    /// <summary>
+    /// Whether a host window of these bounds is still large enough to hold the panel (<see cref="Candidate"/>'s
+    /// rule). A window that became too small goes through <see cref="Tick"/>, which hides the panel.
+    /// </summary>
+    private static bool IsLargeEnough(PixelRect bounds)
+    {
+        var scale = Displays.ForRect(bounds).Scale;
+        return bounds.Width >= ExternalWindows.MinimumHostWidth * scale && bounds.Height >= ExternalWindows.MinimumHostHeight * scale;
     }
 
     private void Tick()
