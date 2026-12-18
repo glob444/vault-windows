@@ -11,9 +11,6 @@ namespace Vault.App;
 // VaultModel.LockState.cs, .SteamSessions.cs, .Accounts.cs, .Attachments.cs, .Groups.cs, .SidebarOrder.cs,
 // .Export.cs, .Import.cs, .MainWindow.cs and .History.cs. See PORTING.md, "App architecture".
 
-// Skeleton only: fields that the unwritten method bodies will use. Remove this line when they are ported.
-#pragma warning disable CS0169, CS0414, CS0649, IDE0044, IDE0051, IDE0052, IDE0060, CA1822
-
 /// <summary>Window and control sizes. One place to tune density.</summary>
 public static class Metrics
 {
@@ -143,7 +140,11 @@ public sealed partial class VaultModel : ModelObject, IDisposable
         set => SetProperty(ref preferences, value, PreferencesDidSet);
     }
 
-    public SteamNetwork SteamNetwork { get; } = new();
+    /// <remarks>
+    /// Windows addition: a test of the unlock path gives the model a network that cannot reach the
+    /// internet (unlocking asks Steam for its clock).
+    /// </remarks>
+    public SteamNetwork SteamNetwork { get; internal init; } = new();
 
     /// <summary>Swift's <c>lazy var security</c>.</summary>
     public VaultSecurity Security
@@ -489,6 +490,7 @@ public sealed partial class VaultModel : ModelObject, IDisposable
         recoveryKeys = VaultRecoveryKeys.Production;
         var profiles = Path.Combine(Store.Directory, "Browser", "Profiles") + Path.DirectorySeparatorChar;
         recoveryPreflight = () => ThrowIfBrowserUsesProfiles(profiles);
+        Unlocking = UnlockAccess.Production;
         _ = Security;
         ApplyAppearance();
         UpdateDockVisibility();
@@ -502,12 +504,91 @@ public sealed partial class VaultModel : ModelObject, IDisposable
     /// browser still uses a profile under <paramref name="profilesPrefix"/> (a folder path that ends with
     /// a separator). Throws <see cref="VaultRecoveryError"/> busy.
     /// </summary>
-    internal static void ThrowIfBrowserUsesProfiles(string profilesPrefix) => throw new NotImplementedException();
+    /// <remarks>
+    /// Swift tests each argument for the text prefix <c>--user-data-dir=&lt;profiles&gt;/</c>. Windows paths
+    /// do not compare as text (letter case, the two separators, short names), so the folder a process
+    /// names is compared as a path, as Vault.Core does for its own profile checks.
+    /// </remarks>
+    internal static void ThrowIfBrowserUsesProfiles(string profilesPrefix)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(profilesPrefix);
+        // Chrome's helper processes repeat the switch: each argument is looked at once.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var process in AccountBrowser.Processes())
+        {
+            foreach (var argument in process.Arguments)
+            {
+                if (seen.Add(argument) && NamesProfileBelow(argument, profilesPrefix)) throw VaultRecoveryError.Busy;
+            }
+        }
+    }
 
-    private void StartClock() => throw new NotImplementedException();
+    /// <summary>
+    /// Whether <paramref name="argument"/> of a process is <c>--user-data-dir=</c> with a folder inside
+    /// <paramref name="profilesPrefix"/> (a folder path that ends with a separator).
+    /// </summary>
+    internal static bool NamesProfileBelow(string argument, string profilesPrefix)
+    {
+        const string flag = "--user-data-dir=";
+        if (!argument.StartsWith(flag, StringComparison.Ordinal)) return false;
+        var folder = argument[flag.Length..];
+        return folder.StartsWith(profilesPrefix, StringComparison.OrdinalIgnoreCase)
+            || IsBelow(folder, Path.TrimEndingDirectorySeparator(profilesPrefix));
+    }
+
+    /// <summary>Whether <paramref name="path"/> names something inside <paramref name="folder"/>, the way Windows sees both.</summary>
+    private static bool IsBelow(string path, string folder)
+    {
+        string? parent;
+        try
+        {
+            if (!Path.IsPathFullyQualified(path)) return false;
+            parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+        for (; parent is not null; parent = Path.GetDirectoryName(parent))
+        {
+            if (AccountBrowser.SamePath(parent, folder)) return true;
+        }
+        return false;
+    }
+
+    private void StartClock()
+    {
+        timer?.Stop();
+        // Normal priority: the clock also ticks while the window is busy drawing (Swift adds the timer in .common mode).
+        var clock = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+        clock.Tick += (_, _) =>
+        {
+            if (disposed) return;
+            Security.Tick();
+            GuardClock.Update(SteamTime.Shared.Now());
+        };
+        timer = clock;
+        clock.Start();
+    }
 
 #if DEBUG
-    public void StartTestSession(bool disposable = false) => throw new NotImplementedException();
+    public void StartTestSession(bool disposable = false)
+    {
+        // Swift: precondition(Bundle.main.bundleIdentifier == "local.vault.testing")
+        if (!AppInfo.Current.IsTestApp) throw new InvalidOperationException("Only the test app has a passwordless session.");
+        passwordlessTestMode = true;
+        disposableTestMode = disposable;
+        EnableBrowserReceiptOverlay();
+        ApplyAppearance();
+        UpdateDockVisibility();
+        StartClock();
+        if (Unlocked)
+        {
+            Cargo.Reconcile();
+            StartFolderWatcher();
+            SyncSteamClock();
+        }
+    }
 #endif
 
     /// <summary>An isolated store without UI services, Credential Manager access, or background work.</summary>
@@ -560,6 +641,10 @@ public sealed partial class VaultModel : ModelObject, IDisposable
         {
             timer?.Stop();
             timer = null;
+            detailsTimer?.Stop();
+            detailsTimer = null;
+            debugNotifications?.Dispose();
+            debugNotifications = null;
             FolderScanTask?.Cancel();
             FolderWatcher?.Dispose();
             FolderWatcher = null;
