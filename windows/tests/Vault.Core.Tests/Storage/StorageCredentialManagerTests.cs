@@ -24,11 +24,9 @@ public sealed class StorageCredentialManagerTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var identity in identities)
-        {
-            try { _ = CredentialStore.Delete(Target(identity)); }
-            catch (PlatformException) { }
-        }
+        // Checks by listing the store and fails the test when an entry stays: nothing may be left behind
+        // in the user's Credential Manager, and a delete can be lost while other processes use the store.
+        foreach (var identity in identities) PlatformTestSupport.RemoveCredential(Target(identity));
     }
 
     private static Dictionary<string, object> Query(KeychainKey identity, bool dataProtection = false) => new(StringComparer.Ordinal)
