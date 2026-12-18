@@ -209,7 +209,7 @@ public static class AppTheme
         "Accent" or "AccentHover" or "AccentPressed" or "AccentFill" or "AccentFillHover" or "AccentFillPressed" or "RedFill" or "MenuHighlight" or "TextSelection" or "FocusRing"
             or "SegmentSelected" or "GrayTile" or "GrayTileArchived" or "SelectionStroke" or "ScrollThumbHover" => SystemColors.HighlightColor,
         "Link" or "LinkPressed" or "HoverStroke" => SystemColors.HotTrackColor,
-        "Amber" or "Red" or "Orange" or "Yellow" or "Green" or "Teal" or "Blue" or "Gray" or "DestructiveText" or "RedText" or "AmberText"
+        "Amber" or "Red" or "Orange" or "Yellow" or "Green" or "Teal" or "Blue" or "Gray" or "DestructiveText" or "RedText" or "AmberText" or "GreenText"
             or "YellowStroke" => SystemColors.WindowTextColor,
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "No high-contrast color for this palette entry."),
     };

@@ -69,6 +69,7 @@ A window created before `Initialize` (or never loaded) can call `AppTheme.Attach
 | `.foregroundStyle(.secondary)` / `.tertiary` | `Foreground="{DynamicResource LabelSecondaryBrush}"` / `LabelTertiaryBrush` |
 | `.foregroundStyle(.red)`, `Palette.amber` … | `RedBrush`, `AmberBrush`, `GreenBrush`, `OrangeBrush`, `YellowBrush`, `TealBrush`, `BlueBrush`, `GrayBrush`, `AccentBrush` for icons, dots, bars and tints |
 | red or amber **text** (`.foregroundStyle(.red)` on a `Text`, an amber count) | `RedTextBrush`, `AmberTextBrush`: readable shades that reach 4.5:1 on the window, sidebar and card backgrounds and on amber tints (`RedBrush` and `AmberBrush` text do not) |
+| green or orange **text** (`.foregroundStyle(.green)` or `.orange` on a `Text`: "Copied", "Steam Guard active", notices) | `GreenTextBrush` for green, `AmberTextBrush` for orange: readable shades that reach 4.5:1 on the window, card and tinted backgrounds (`GreenBrush` and `OrangeBrush` stay for icons, dots and fills) |
 | white text on a blue or red fill | `AccentFillBrush` (`AccentFillHoverBrush`, `AccentFillPressedBrush`) and `RedFillBrush` under `LabelOnAccentBrush`: white on `AccentBrush` or `RedBrush` is under 4.5:1 |
 | `.monospacedDigit()` | `Typography.NumeralAlignment="Tabular"` (or `Tabular` in a font spec) |
 | `.tracking(0.4)` | `<ui:TrimmedText Text="…" Tracking="0.4" />` |

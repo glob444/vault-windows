@@ -332,6 +332,21 @@ public sealed class ContrastTests
         ("Popover", "LabelPrimaryBrush", "PopoverBackgroundBrush", TextMinimum),           // a popup; screens fill it
         ("Popover secondary", "LabelSecondaryBrush", "PopoverBackgroundBrush", TextMinimum),
         ("Menu gesture", "LabelSecondaryBrush", "MenuBackgroundBrush", TextMinimum),
+        // Status text in the screens (.foregroundStyle(.green) and .orange on a Text).
+        ("Green text on window", "GreenTextBrush", "WindowBackgroundBrush", TextMinimum),
+        ("Green text on control background", "GreenTextBrush", "ControlBackgroundBrush", TextMinimum),
+        ("Green text on card", "GreenTextBrush", "CardBrush", TextMinimum),
+        ("Green text on popover", "GreenTextBrush", "PopoverBackgroundBrush", TextMinimum),
+        ("Green text on blue tint", "GreenTextBrush", "BlueTintBrush", TextMinimum),
+        ("Green text on soft blue", "GreenTextBrush", "BlueSoftBrush", TextMinimum),
+        ("Green text on its own tint", "GreenTextBrush", "GreenSoftBrush", TextMinimum),
+        ("Orange text on window", "AmberTextBrush", "WindowBackgroundBrush", TextMinimum),
+        ("Orange text on control background", "AmberTextBrush", "ControlBackgroundBrush", TextMinimum),
+        ("Orange text on card", "AmberTextBrush", "CardBrush", TextMinimum),
+        ("Orange text on popover", "AmberTextBrush", "PopoverBackgroundBrush", TextMinimum),
+        ("Orange text on blue tint", "AmberTextBrush", "BlueTintBrush", TextMinimum),
+        ("Orange text on soft blue", "AmberTextBrush", "BlueSoftBrush", TextMinimum),
+        ("Orange text on its own tint", "AmberTextBrush", "OrangeSoftBrush", TextMinimum),
     ];
 
     /// <summary>Kit styles that color no text or icon a user has to read, and why.</summary>

@@ -153,6 +153,9 @@
   <!-- Color.green -->
   <Color x:Key="GreenColor">#FF32D74B</Color>
   <SolidColorBrush x:Key="GreenBrush" Color="#FF32D74B" />
+  <!-- Green text on window, sidebar, card and tinted backgrounds (.foregroundStyle(.green) on text): readable shade of Green -->
+  <Color x:Key="GreenTextColor">#FF6CE580</Color>
+  <SolidColorBrush x:Key="GreenTextBrush" Color="#FF6CE580" />
   <!-- Color.teal -->
   <Color x:Key="TealColor">#FF40C8E0</Color>
   <SolidColorBrush x:Key="TealBrush" Color="#FF40C8E0" />
