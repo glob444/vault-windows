@@ -1,0 +1,49 @@
+<v:AppView x:Class="Vault.App.Views.BrowserAutofillOverlayView"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           xmlns:ui="clr-namespace:Vault.App.Design"
+           Width="360">
+  <!-- .padding(16) inside a 1 unit stroke drawn over the padding: 15 + 1. -->
+  <Border CornerRadius="13" Padding="15" BorderThickness="1" SnapsToDevicePixels="True"
+          Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeMediumBrush}"
+          TextElement.Foreground="{DynamicResource LabelPrimaryBrush}">
+    <StackPanel>
+      <DockPanel LastChildFill="True">
+        <Button x:Name="CollapseButton" DockPanel.Dock="Right" Style="{StaticResource PlainButton}" Width="28" Height="24"
+                Click="CollapseClicked" AutomationProperties.Name="{Binding CollapseName}">
+          <ui:SymbolIcon Symbol="{Binding CollapseSymbol}" />
+        </Button>
+        <ui:SymbolIcon Symbol="key.fill" Margin="0,0,9,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Text="Vault Autofill" Style="{StaticResource Ui13Semibold}" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <StackPanel x:Name="ExpandedContent" Visibility="{Binding State.Collapsed, Converter={x:Static ui:Converters.Collapsed}}">
+        <StackPanel Margin="0,12,0,0">
+          <TextBlock x:Name="DisplayNameText" Text="{Binding State.DisplayName}" Style="{StaticResource Ui13Semibold}" Margin="0,0,0,3" />
+          <TextBlock x:Name="AccountNameText" Text="{Binding State.AccountName}" Style="{StaticResource Ui11}"
+                     Foreground="{DynamicResource LabelSecondaryBrush}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+          <Button x:Name="FillLoginButton" Content="Autofill login" Margin="0,0,8,0" Click="FillLoginClicked" IsEnabled="{Binding CanFillLogin}" />
+          <Button x:Name="FillCodeButton" Content="Autofill code" Click="FillCodeClicked" IsEnabled="{Binding CanFillCode}" />
+        </StackPanel>
+        <TextBlock x:Name="HintText" Margin="0,12,0,0" Text="{Binding State.Hint}" Style="{StaticResource Ui11}"
+                   Foreground="{DynamicResource LabelSecondaryBrush}" />
+        <StackPanel x:Name="ReceiptSection" Visibility="{Binding HasReceipts, Converter={x:Static ui:Converters.Visible}}">
+          <Separator Margin="0,12,0,0" />
+          <!-- The account is named above, so each card shows only its detail. -->
+          <ItemsControl x:Name="ReceiptCards" ItemsSource="{Binding Rows}" Focusable="False" IsTabStop="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <v:ReceiptOverlayView Receipt="{Binding Value.Receipt}" Close="{Binding Value.Close}" ShowsAccount="False" Margin="-16,12,-16,0"
+                                      AccountName="{Binding DataContext.State.AccountName, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      DisplayName="{Binding DataContext.State.DisplayName, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</v:AppView>

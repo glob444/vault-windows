@@ -1,0 +1,121 @@
+<v:AppView x:Class="Vault.App.Views.ReceiptOverlayView"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           xmlns:ui="clr-namespace:Vault.App.Design"
+           Width="360">
+  <!-- .padding(16) inside a 1 unit stroke drawn over the padding: 15 + 1. -->
+  <Border CornerRadius="13" Padding="15" BorderThickness="1" SnapsToDevicePixels="True"
+          Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeMediumBrush}"
+          TextElement.Foreground="{DynamicResource LabelPrimaryBrush}">
+    <StackPanel>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid Width="32" Height="32" Margin="0,0,11,0" VerticalAlignment="Top">
+          <ui:SymbolIcon x:Name="SavedIcon" Symbol="checkmark.circle.fill" FontSize="21" FontWeight="Regular"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource GreenBrush}"
+                         Visibility="{Binding Card.Warning, Converter={x:Static ui:Converters.Collapsed}}" />
+          <ui:SymbolIcon x:Name="WarningIcon" Symbol="exclamationmark.circle.fill" FontSize="21" FontWeight="Regular"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource OrangeBrush}"
+                         Visibility="{Binding Card.Warning, Converter={x:Static ui:Converters.Visible}}" />
+        </Grid>
+        <StackPanel Grid.Column="1" Margin="0,1,0,0" VerticalAlignment="Top">
+          <TextBlock x:Name="DetailText" Text="{Binding Card.Title}" Style="{StaticResource Ui13Semibold}" Margin="0,0,0,4" />
+          <TextBlock x:Name="OutcomeText" Text="{Binding Card.Outcome}" Style="{StaticResource Ui11}"
+                     Foreground="{DynamicResource LabelSecondaryBrush}" />
+        </StackPanel>
+        <Button x:Name="DismissButton" Grid.Column="2" Style="{StaticResource PlainButton}" Width="28" Height="28" VerticalAlignment="Top"
+                Click="DismissClicked" AutomationProperties.Name="Dismiss receipt" ui:Ui.Help="Dismiss receipt">
+          <ui:SymbolIcon Symbol="xmark" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource LabelSecondaryBrush}" />
+        </Button>
+      </Grid>
+
+      <StackPanel x:Name="AccountRow" Orientation="Horizontal" Margin="0,16,0,0"
+                  Visibility="{Binding Card.ShowsAccount, Converter={x:Static ui:Converters.Visible}}">
+        <Border Width="30" Height="30" CornerRadius="7" Margin="0,0,10,0" Background="{DynamicResource GrayTileBrush}">
+          <TextBlock x:Name="InitialsText" Text="{Binding Card.Initials}" Style="{StaticResource Ui11Bold}" TextWrapping="NoWrap"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource LabelOnAccentBrush}" />
+        </Border>
+        <StackPanel VerticalAlignment="Center" MaxWidth="288">
+          <TextBlock x:Name="DisplayNameText" Text="{Binding Card.DisplayName}" Style="{StaticResource Ui13Semibold}" Margin="0,0,0,3" />
+          <TextBlock x:Name="AccountNameText" Text="{Binding Card.AccountName}" Style="{StaticResource Ui11}"
+                     Foreground="{DynamicResource LabelSecondaryBrush}" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- valueBox(warning ? "Saved in Vault" : "Saved value", value: receipt.value) -->
+      <Border x:Name="ValueBox" Margin="0,16,0,0" CornerRadius="8" Padding="11,6,11,12" BorderThickness="1" SnapsToDevicePixels="True"
+              Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeBrush}"
+              Visibility="{Binding Card.Saved.Shown, Converter={x:Static ui:Converters.Visible}}">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <Button x:Name="CopyValueButton" DockPanel.Dock="Right" Height="24" Padding="6,0" Click="CopyValueClicked"
+                    AutomationProperties.Name="{Binding Card.Saved.CopyName}">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource PlainButton}">
+                  <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Card.Saved.Copied}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+              <StackPanel Orientation="Horizontal" ui:UiFonts.Font="11 Medium">
+                <ui:SymbolIcon Symbol="{Binding Card.Saved.CopySymbol}" Margin="0,0,4,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="CopyValueLabel" Text="{Binding Card.Saved.CopyLabel}" Style="{StaticResource Ui11Medium}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <TextBlock x:Name="ValueTitle" Text="{Binding Card.Saved.Title}" Style="{StaticResource Ui11Medium}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource LabelSecondaryBrush}" />
+          </DockPanel>
+          <TextBlock x:Name="ValueText" Margin="0,8,0,0" Text="{Binding Card.Saved.Value}" Style="{StaticResource Mono11}"
+                     LineHeight="17" LineStackingStrategy="BlockLineHeight" HorizontalAlignment="Stretch" />
+        </StackPanel>
+      </Border>
+
+      <!-- valueBox("Detected on Steam · not saved", value: receipt.observedValue) -->
+      <Border x:Name="ObservedBox" Margin="0,16,0,0" CornerRadius="8" Padding="11,6,11,12" BorderThickness="1" SnapsToDevicePixels="True"
+              Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeBrush}"
+              Visibility="{Binding Card.Observed.Shown, Converter={x:Static ui:Converters.Visible}}">
+        <StackPanel>
+          <DockPanel LastChildFill="True">
+            <Button x:Name="CopyObservedButton" DockPanel.Dock="Right" Height="24" Padding="6,0" Click="CopyObservedClicked"
+                    AutomationProperties.Name="{Binding Card.Observed.CopyName}">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource PlainButton}">
+                  <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Card.Observed.Copied}" Value="True">
+                      <Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+              <StackPanel Orientation="Horizontal" ui:UiFonts.Font="11 Medium">
+                <ui:SymbolIcon Symbol="{Binding Card.Observed.CopySymbol}" Margin="0,0,4,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="CopyObservedLabel" Text="{Binding Card.Observed.CopyLabel}" Style="{StaticResource Ui11Medium}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <TextBlock x:Name="ObservedTitle" Text="{Binding Card.Observed.Title}" Style="{StaticResource Ui11Medium}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource LabelSecondaryBrush}" />
+          </DockPanel>
+          <TextBlock x:Name="ObservedText" Margin="0,8,0,0" Text="{Binding Card.Observed.Value}" Style="{StaticResource Mono11}"
+                     LineHeight="17" LineStackingStrategy="BlockLineHeight" HorizontalAlignment="Stretch" />
+        </StackPanel>
+      </Border>
+
+      <!-- The redemption's field label, or the message of a warning. -->
+      <TextBlock x:Name="FootnoteText" Margin="0,16,0,0" Text="{Binding Card.Footnote}" Style="{StaticResource Ui11}"
+                 Foreground="{DynamicResource LabelSecondaryBrush}"
+                 Visibility="{Binding Card.ShowsFootnote, Converter={x:Static ui:Converters.Visible}}" />
+
+      <TextBlock x:Name="TimeText" Margin="0,16,0,0" Text="{Binding Card.Time}" Style="{StaticResource Ui10}"
+                 Foreground="{DynamicResource LabelTertiaryBrush}" />
+    </StackPanel>
+  </Border>
+</v:AppView>

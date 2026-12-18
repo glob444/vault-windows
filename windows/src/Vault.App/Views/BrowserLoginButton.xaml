@@ -1,0 +1,8 @@
+<v:VaultView x:Class="Vault.App.Views.BrowserLoginButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <Button x:Name="LoginButton" Content="Log in in browser" ui:Ui.Icon="person.crop.circle.badge.checkmark" Style="{Binding ButtonStyle}"
+          Click="LoginClicked" IsEnabled="{Binding Model.Unlocked}" ui:Ui.Help="{Binding HelpText}" />
+</v:VaultView>

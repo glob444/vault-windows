@@ -1,0 +1,15 @@
+<v:AppView x:Class="Vault.App.Views.ReceiptStackView"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           Width="360">
+  <!-- VStack(spacing: 8): every card but the first has 8 units above it (ReceiptStackRow.Margin). -->
+  <ItemsControl x:Name="Cards" ItemsSource="{Binding Rows}" Focusable="False" IsTabStop="False">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate>
+        <v:ReceiptOverlayView Receipt="{Binding Receipt}" AccountName="{Binding AccountName}" DisplayName="{Binding DisplayName}"
+                              ShowsAccount="{Binding ShowsAccount}" Close="{Binding Close}" Margin="{Binding Margin}" />
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</v:AppView>

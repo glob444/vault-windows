@@ -1,0 +1,17 @@
+<v:AppView x:Class="Vault.App.Views.BrowserLinkButton"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:v="clr-namespace:Vault.App.Views"
+           xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- NSButton: .rounded bezel, controlSize .small, system font 12, the image before the title, as wide as its content. -->
+  <Button x:Name="LinkButton" ui:Ui.ControlSize="Small" FontSize="12" ui:Ui.Icon="arrow.up.right" Content="{Binding Title}"
+          HorizontalAlignment="Left" Click="LinkClicked" MouseDown="LinkMouseDown" MouseUp="LinkMouseUp" LostMouseCapture="LinkLostMouseCapture"
+          ToolTip="{Binding ToolTipText}" ToolTipService.ShowOnDisabled="True" AutomationProperties.HelpText="{Binding AccessibilityHelp}">
+    <Button.ContextMenu>
+      <ContextMenu x:Name="LinkMenu">
+        <MenuItem x:Name="OpenItem" Header="Open in new tab" Click="OpenItemClicked" />
+        <MenuItem x:Name="CopyItem" Header="Copy link" Click="CopyItemClicked" />
+      </ContextMenu>
+    </Button.ContextMenu>
+  </Button>
+</v:AppView>

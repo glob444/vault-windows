@@ -1,0 +1,16 @@
+<v:VaultView x:Class="Vault.App.Views.BrowserMenu"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- Menu { … } label: { Label("Misc", systemImage: "ellipsis.circle") } in its default style: a bordered pull-down button. -->
+  <ui:MenuButton x:Name="MiscButton" Style="{StaticResource PushMenuButton}" Content="Misc" ui:Ui.Icon="ellipsis.circle"
+                 IsEnabled="{Binding Model.Unlocked}" ui:Ui.Help="{Binding HelpText}">
+    <ui:MenuButton.Menu>
+      <ContextMenu x:Name="MiscMenu" Opened="MiscMenuOpened">
+        <!-- Filled when it opens, from the account and the model as they are then. -->
+        <Separator Visibility="Collapsed" />
+      </ContextMenu>
+    </ui:MenuButton.Menu>
+  </ui:MenuButton>
+</v:VaultView>
