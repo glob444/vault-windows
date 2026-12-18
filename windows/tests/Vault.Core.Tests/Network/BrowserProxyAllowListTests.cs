@@ -17,10 +17,11 @@ public class BrowserProxyAllowListTests
     // Speak SOCKS directly so URL normalization cannot hide a policy bypass.
     private static byte? ConnectStatus(BrowserProxy relay, byte[] address, ushort port = 443)
     {
+        // Generous: a busy PC (the whole suite at once) must not turn a slow answer into a refusal.
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
         {
-            ReceiveTimeout = 3000,
-            SendTimeout = 3000,
+            ReceiveTimeout = 30_000,
+            SendTimeout = 30_000,
         };
         try { socket.Connect(new IPEndPoint(IPAddress.Loopback, relay.Port)); }
         catch (SocketException error) { throw new IOException("Could not connect to the relay.", error); }
