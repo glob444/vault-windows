@@ -1,0 +1,7 @@
+<v:VaultView x:Class="Vault.App.Views.PasteAttachmentCatcher"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             Width="0" Height="0" IsHitTestVisible="False" Focusable="False" IsTabStop="False" />
+<!-- Swift: an NSView that draws nothing and whose hitTest returns nil. It has no size and takes no mouse or
+     keyboard input of its own; the code-behind listens for the paste key on the window that shows it. -->
