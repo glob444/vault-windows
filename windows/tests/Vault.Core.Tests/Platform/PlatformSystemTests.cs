@@ -35,6 +35,11 @@ public sealed class PlatformSystemTests
         Assert.Equal(DriveKind.Fixed, PlatformSystem.GetDriveKind(Path.Combine(systemRoot, "no such folder " + Guid.NewGuid().ToString("N"), "file.txt")));
         Assert.Equal(DriveKind.Fixed, PlatformSystem.GetDriveKind(@"\\?\" + Environment.SystemDirectory));
         Assert.Equal(PlatformSystem.GetDriveKind(Environment.CurrentDirectory), PlatformSystem.GetDriveKind("relative.txt"));
+        // The system and temporary volumes can be written; a drive that does not exist is not "read-only" (it is not offered anyway).
+        Assert.False(PlatformSystem.IsReadOnlyVolume(Environment.SystemDirectory));
+        Assert.False(PlatformSystem.IsReadOnlyVolume(Path.GetTempPath()));
+        var unused = Enumerable.Range('D', 23).Select(letter => (char)letter + @":\").FirstOrDefault(root => !Directory.Exists(root));
+        if (unused is not null) Assert.False(PlatformSystem.IsReadOnlyVolume(unused));
 
         // A share is recognised by how it is written; nothing is contacted.
         Assert.Equal(DriveKind.Network, PlatformSystem.GetDriveKind(@"\\server.invalid\share\folder\file.txt"));

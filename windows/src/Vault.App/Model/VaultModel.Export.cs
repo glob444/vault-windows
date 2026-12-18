@@ -24,6 +24,8 @@ public sealed partial class VaultModel
                 var root = drive.Name;
                 if (PlatformSystem.GetDriveKind(root) != DriveKind.Removable) continue;
                 if (!drive.IsReady) continue;
+                // Swift's volumeIsReadOnly: a write-protected stick or card is not offered.
+                if (PlatformSystem.IsReadOnlyVolume(root)) continue;
                 volumes.Add(root);
             }
             return volumes.ToValueList();

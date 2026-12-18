@@ -42,6 +42,22 @@ internal static unsafe class PlatformSystem
     }
 
     /// <summary>
+    /// Whether the volume a path is on cannot be written (a write-protected stick or card, a mounted image):
+    /// macOS's <c>volumeIsReadOnly</c>. False when the volume cannot be asked.
+    /// </summary>
+    public static bool IsReadOnlyVolume(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var full = Path.GetFullPath(path);
+        var buffer = stackalloc char[full.Length + 8];
+        var root = PlatformNative.GetVolumePathNameW(full, buffer, (uint)full.Length + 8) ? new string(buffer) : Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root)) return false;
+        if (!Path.EndsInDirectorySeparator(root)) root += Path.DirectorySeparatorChar;
+        uint flags = 0;
+        return PlatformNative.GetVolumeInformationW(root, null, 0, null, null, &flags, null, 0) && (flags & PlatformNative.FileReadOnlyVolume) != 0;
+    }
+
+    /// <summary>
     /// The kind of drive that holds <paramref name="path"/> (which need not exist). The replacement
     /// for the <c>volumeIsInternal</c> / <c>volumeIsRemovable</c> / <c>volumeIsEjectable</c> keys.
     /// Never throws for a missing or unreadable drive: that is <see cref="DriveKind.Unknown"/>.

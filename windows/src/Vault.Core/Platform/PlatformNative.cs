@@ -488,6 +488,13 @@ internal static unsafe partial class PlatformNative
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint GetDriveTypeW(string rootPathName);
 
+    internal const uint FileReadOnlyVolume = 0x00080000;
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GetVolumeInformationW(string rootPathName, char* volumeName, uint volumeNameSize, uint* serialNumber,
+        uint* maximumComponentLength, uint* fileSystemFlags, char* fileSystemName, uint fileSystemNameSize);
+
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetVolumePathNameW(string fileName, char* volumePathName, uint bufferLength);
