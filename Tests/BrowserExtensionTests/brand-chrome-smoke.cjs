@@ -41,6 +41,49 @@ if (self.location.search.includes('shared')) self.onconnect = async event => eve
 const SERVICE = `const names = list => list.map(b => b.brand + ' ' + b.version).join(' | ');
 self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', event => event.waitUntil(clients.claim()));
 self.onmessage = async event => { await fetch('/ping?from=service'); event.ports[0].postMessage(names(navigator.userAgentData.brands)); };`;
+// Windows only: what AccountBrowser.CloseAsync of the Windows port does once its wait for Chrome's session file
+// is over. The browser process is asked to end its session as Windows asks at sign-out (WM_QUERYENDSESSION, then
+// WM_ENDSESSION, to each of its top-level windows: ProcessControl.RequestEndSession), gets the grace time to
+// leave, its helpers get their time to write the cookies out, and what is left then is stopped.
+const END_SESSION = `param([int]$BrowserId, [string]$Profile, [double]$Grace, [double]$HelperWait)
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class VaultSmokeEndSession {
+    private delegate bool WindowCallback(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr state);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint milliseconds, out UIntPtr answer);
+    public static bool Ask(uint processId, uint milliseconds) {
+        List<IntPtr> windows = new List<IntPtr>();
+        EnumWindows(delegate(IntPtr window, IntPtr state) { uint owner; GetWindowThreadProcessId(window, out owner); if (owner == processId) windows.Add(window); return true; }, IntPtr.Zero);
+        IntPtr logoff = new IntPtr(0x80000000L); // ENDSESSION_LOGOFF
+        const uint flags = 0x0002 | 0x0001 | 0x0020; // SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT
+        bool refused = false;
+        UIntPtr answer;
+        foreach (IntPtr window in windows)
+            if (SendMessageTimeoutW(window, 0x0011, UIntPtr.Zero, logoff, flags, milliseconds, out answer) != IntPtr.Zero && answer == UIntPtr.Zero) refused = true;
+        foreach (IntPtr window in windows)
+            SendMessageTimeoutW(window, 0x0016, refused ? UIntPtr.Zero : new UIntPtr(1), logoff, flags, milliseconds, out answer);
+        return windows.Count > 0 && !refused;
+    }
+}
+'@
+$named = [regex]::Escape('--user-data-dir=' + $Profile) + '(?=["\\s]|$)'
+function Get-Left { @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match $named }) }
+function Test-Browser { $null -ne (Get-Process -Id $BrowserId -ErrorAction SilentlyContinue) }
+if ([VaultSmokeEndSession]::Ask([uint32]$BrowserId, [uint32]($Grace * 1000))) {
+    $until = [DateTime]::UtcNow.AddSeconds($Grace)
+    while ((Test-Browser) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
+    if (-not (Test-Browser)) {
+        $until = [DateTime]::UtcNow.AddSeconds($HelperWait)
+        while ((Get-Left).Count -gt 0 -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+    }
+}
+foreach ($process in Get-Left) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+`;
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-brand-chrome-'));
   const login = path.join(directory, 'login'), brand = path.join(directory, 'brand'), template = path.join(directory, 'profile');
@@ -60,11 +103,26 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
   const flag = launcher.match(/brandFlag = "([^"]+)"/)[1], restore = launcher.match(/restoreFlag = "([^"]+)"/)[1];
   // The signal Vault closes a browser with. Chrome 158 saves no tabs when it gets SIGTERM instead.
   const closeSignal = launcher.match(/closeSignal = (SIG[A-Z]+)/)[1];
-  // Windows has no signals: Node's kill() ends the process at once and Chrome saves nothing. A normal
-  // quit there is a request to close the browser's windows (WM_CLOSE, what taskkill sends without /F).
-  const close = child => process.platform === 'win32'
-    ? spawnSync(path.join(process.env.SystemRoot, 'System32', 'taskkill.exe'), ['/pid', String(child.pid)], { stdio: 'ignore' })
-    : child.kill(closeSignal);
+  // Windows has no signals: Node's kill() ends the process at once and Chrome saves nothing, and a request
+  // to close the browser's windows (WM_CLOSE, what taskkill sends without /F) makes Chrome on Windows delete
+  // its session cookies. Vault's Windows port asks the browser to end its session instead, after the time
+  // Chrome needs to put its tabs on disk. The same is done here, with the waits and the one extra launch
+  // switch of the port's own AccountBrowser.cs.
+  let closeOnWindows, windowsSwitches = [];
+  if (process.platform === 'win32') {
+    const ported = fs.readFileSync(path.join(root, 'windows/src/Vault.Core/Browsing/AccountBrowser.cs'), 'utf8');
+    const saveDelay = Number(ported.match(/const int SessionSaveMilliseconds = (\d+);/)[1]), helperWait = ported.match(/const double HelperExitWait = ([\d.]+);/)[1];
+    const grace = ported.match(/CloseAsync\(string profile, string executable, double grace = ([\d.]+)/)[1];
+    windowsSwitches = ['--enable-features=' + ported.match(/const string KeepSessionFeature = "([^"]+)";/)[1]];
+    const script = path.join(directory, 'end-session.ps1');
+    fs.writeFileSync(script, END_SESSION);
+    closeOnWindows = async (child, profile) => {
+      await sleep(saveDelay);
+      spawnSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, String(child.pid), profile, grace, helperWait], { stdio: 'ignore' });
+    };
+  }
+  const close = (child, profile) => closeOnWindows ? closeOnWindows(child, profile) : child.kill(closeSignal);
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost'), send = (type, body, extra) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...extra }); response.end(body); };
     if (url.pathname === '/report') { let body = ''; request.on('data', chunk => body += chunk); request.on('end', () => { state.reports.push(JSON.parse(body)); send('text/plain', 'ok'); }); return; }
@@ -103,7 +161,7 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
   }
   async function open(profile, launch, wanted, typed) {
     state.requests = []; state.reports = []; state.launch = launch;
-    child = spawn(chrome, [`--user-data-dir=${profile}`, '--profile-directory=Default', '--no-first-run', '--no-default-browser-check', restore, ...overhead,
+    child = spawn(chrome, [`--user-data-dir=${profile}`, '--profile-directory=Default', '--no-first-run', '--no-default-browser-check', restore, ...windowsSwitches, ...overhead,
       '--disable-popup-blocking', '--window-position=-3000,-3000', `--disable-extensions-except=${login},${brand}`, `--load-extension=${login},${brand}`, flag, ...(typed ? ['--remote-debugging-port=0'] : []),
       `http://127.0.0.1:${port}/browser/capture`], { stdio: 'ignore' });
     if (typed) {
@@ -113,7 +171,7 @@ self.onmessage = async event => { await fetch('/ping?from=service'); event.ports
     for (let i = 0; i < 120 && !wanted.every(([ctx, tab]) => has(state, ctx, tab)); i++) await sleep(250);
     await sleep(1500);
     // Vault closes an account browser this way, so its tabs come back next time.
-    close(child);
+    await close(child, profile);
     for (let i = 0; i < 80 && child.exitCode === null && child.signalCode === null; i++) await sleep(100);
     const run = { requests: state.requests.slice(), reports: state.reports.slice() };
     for (const [ctx, tab] of wanted) assert.ok(has(run, ctx, tab), `no reading from ${ctx} in ${tab}`);

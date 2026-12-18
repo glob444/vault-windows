@@ -9,9 +9,11 @@
      its own suite, with the private Node runtime (.build\tf2-runtime\node.exe, as README.md runs them
      on macOS). prepare-tf2.ps1 runs first, so the runtime and the helper's dependencies are current.
   3. With -Live, the browser smoke tests against Chrome for Testing (get-chrome-for-testing.ps1):
-     chrome-smoke.cjs and brand-chrome-smoke.cjs. signup-chrome-smoke.cjs and
-     password-chrome-smoke.cjs are listed as SKIP: they drive the compiled VaultBrowserBridge native
-     messaging host over a Unix socket and cannot run until the bridge is ported.
+     chrome-smoke.cjs, brand-chrome-smoke.cjs, signup-chrome-smoke.cjs and password-chrome-smoke.cjs.
+     The last two drive the compiled VaultBrowserBridge native messaging host (built here when
+     missing; with -NoDotnet and no built bridge they are listed as SKIP). While they run they
+     register the host local.vault.browser under HKCU and put back what was there. The password
+     smoke test opens Chrome's toolbar popup and needs an interactive desktop.
   Every browser the smoke tests start uses a temporary profile; any Chrome for Testing process still
   running from this repository's .build\chrome-for-testing afterwards is ended.
   Exit code: 0 when no suite failed, 1 otherwise.
@@ -112,10 +114,21 @@ try {
         $chrome = @(& (Join-Path $PSScriptRoot 'get-chrome-for-testing.ps1'))[-1]
         if (-not (Test-Path -LiteralPath $chrome -PathType Leaf)) { throw "Chrome for Testing was not installed: $chrome" }
         $env:VAULT_TEST_CHROME = $chrome
+        # The native messaging host for the signup and password smoke tests: the Debug build, which is
+        # framework-dependent and so must be told where the user-local .NET is.
+        $bridge = Join-Path $repo 'windows\src\Vault.BrowserBridge\bin\Debug\net10.0-windows\VaultBrowserBridge.exe'
+        if (-not $NoDotnet) {
+            $build = Invoke-VaultCapture $dotnet @('build', (Join-Path $repo 'windows\src\Vault.BrowserBridge\Vault.BrowserBridge.csproj'), '-nologo', '-v', 'quiet')
+            if ($build.Code -ne 0) { $build.Output | ForEach-Object { Write-Host "   $_" }; throw 'VaultBrowserBridge did not build.' }
+        }
+        if (Test-Path -LiteralPath $bridge -PathType Leaf) {
+            $env:VAULT_TEST_BRIDGE = $bridge
+            $env:DOTNET_ROOT = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
+        } else { $env:VAULT_TEST_BRIDGE = '' }
         foreach ($smoke in $smokes) {
             $suite = "Tests\BrowserExtensionTests\$($smoke.Name)"
-            if ($smoke.Name -in @('signup-chrome-smoke.cjs', 'password-chrome-smoke.cjs')) {
-                Add-Result $suite 'SKIP' 'needs the VaultBrowserBridge native messaging host (not ported yet)' ([TimeSpan]::Zero)
+            if ($smoke.Name -in @('signup-chrome-smoke.cjs', 'password-chrome-smoke.cjs') -and -not $env:VAULT_TEST_BRIDGE) {
+                Add-Result $suite 'SKIP' 'needs the built VaultBrowserBridge native messaging host; run without -NoDotnet' ([TimeSpan]::Zero)
                 continue
             }
             Invoke-Suite $suite $node @($smoke.FullName) $lastLine

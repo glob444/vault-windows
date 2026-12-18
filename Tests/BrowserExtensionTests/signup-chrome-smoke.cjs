@@ -7,6 +7,42 @@ const {spawn, spawnSync} = require('node:child_process');
 const root = path.resolve(__dirname, '../..'), chrome = process.env.VAULT_TEST_CHROME;
 if (!chrome) throw Error('Set VAULT_TEST_CHROME to Chrome for Testing.');
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+// macOS runs python3. Windows has no real python3 command (only a Store stub), so its test
+// runner names the interpreter in VAULT_PYTHON.
+const python = process.env.VAULT_PYTHON || 'python3';
+// The rest of this block is for Windows only; macOS never calls it.
+const windows = process.platform === 'win32';
+// What mode 0600 is on Windows: an access list that names the current user and nobody else.
+function ownerOnly(file) {
+  const system=path.join(process.env.SystemRoot,'System32');
+  const sid=spawnSync(path.join(system,'whoami.exe'),['/user','/fo','csv','/nh'],{encoding:'utf8'}).stdout.trim().split(',').pop().replace(/"/g,'');
+  const done=spawnSync(path.join(system,'icacls.exe'),[file,'/inheritance:r','/grant:r',`*${sid}:F`],{encoding:'utf8'});
+  assert.equal(done.status,0,done.stdout+done.stderr);
+}
+// Chrome on Windows finds a native messaging host through the current user's registry, not in the profile
+// folder, and has no switch to look elsewhere. The host name is registered for the time of the test, marked
+// the way the Windows port marks its own registration (so the app repairs it if this test is killed), and
+// what was there before is put back. Returns the function that does so.
+function registerHost(manifestFile,directory) {
+  const reg=(...args)=>spawnSync(path.join(process.env.SystemRoot,'System32','reg.exe'),args,{encoding:'utf8'});
+  const undo=[];
+  ['HKCU\\Software\\Google\\Chrome','HKCU\\Software\\Chromium'].forEach((base,index)=>{
+    const hosts=base+'\\NativeMessagingHosts',key=hosts+'\\local.vault.browser';
+    const created=[hosts,base].filter(name=>reg('query',name).status!==0);
+    if(reg('query',key).status===0){
+      const backup=path.join(directory,`registration-${index}.reg`);
+      assert.equal(reg('export',key,backup,'/y').status,0);
+      undo.push(()=>{reg('delete',key,'/f');reg('import',backup);});
+    }else undo.push(()=>{
+      reg('delete',key,'/f');
+      // Only the keys this test created, deepest first, and only while nothing is in them (reg prints nothing for an empty key).
+      for(const name of created){const left=reg('query',name);if(left.status===0&&left.stdout.trim()==='')reg('delete',name,'/f');}
+    });
+    assert.equal(reg('add',key,'/ve','/t','REG_SZ','/d',manifestFile,'/f').status,0);
+    assert.equal(reg('add',key,'/v','VaultOwned','/t','REG_DWORD','/d','1','/f').status,0);
+  });
+  return ()=>undo.forEach(step=>step());
+}
 async function until(check) { for(let i=0;i<100;i++){const value=await check();if(value)return value;await sleep(100);}throw Error('Timed out: '+check.toString().slice(0,180)); }
 async function connect(url) {
   const ws=new WebSocket(url);await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
@@ -27,15 +63,23 @@ const click=async(client,selector)=>{
 };
 (async()=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vault-signup-chrome-'));
-  const socketDirectory=fs.mkdtempSync('/tmp/vault-native-');fs.chmodSync(socketDirectory,0o700);
+  // Windows has no folder for a socket: the channel is a named pipe, named as BrowserNativeServer of the Windows port names it.
+  const socketDirectory=windows?null:fs.mkdtempSync('/tmp/vault-native-');if(socketDirectory)fs.chmodSync(socketDirectory,0o700);
   const profile=path.join(directory,'profile'),extension=path.join(directory,'extension'),brand=path.join(directory,'brand');
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'Resources/LoginAssist/manifest.json')));
   const id=crypto.createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest().subarray(0,16).toString('hex').replace(/[0-9a-f]/g,c=>String.fromCharCode(97+parseInt(c,16)));
   const hostDirectory=path.join(profile,'NativeMessagingHosts');fs.mkdirSync(hostDirectory,{recursive:true,mode:0o700});
-  const helper=path.join(hostDirectory,'VaultBrowserBridge');fs.copyFileSync(path.join(root,'.build/debug/VaultBrowserBridge'),helper);fs.chmodSync(helper,0o700);
-  const socketPath=path.join(socketDirectory,'bridge.sock'),token=crypto.randomBytes(32).toString('base64');
+  // On Windows one host serves every profile and is not copied into them: VAULT_TEST_BRIDGE names the built VaultBrowserBridge.exe.
+  const helper=windows?process.env.VAULT_TEST_BRIDGE:path.join(hostDirectory,'VaultBrowserBridge');
+  if(windows){if(!helper||!fs.existsSync(helper))throw Error('Set VAULT_TEST_BRIDGE to the built VaultBrowserBridge.exe.');}
+  else{fs.copyFileSync(path.join(root,'.build/debug/VaultBrowserBridge'),helper);fs.chmodSync(helper,0o700);}
+  const socketPath=windows?'\\\\.\\pipe\\vault-native-'+crypto.randomBytes(16).toString('hex'):path.join(socketDirectory,'bridge.sock'),token=crypto.randomBytes(32).toString('base64');
+  // The access list is set on the empty file, before the token is written into it.
+  if(windows){fs.writeFileSync(path.join(hostDirectory,'binding.json'),'');ownerOnly(path.join(hostDirectory,'binding.json'));}
   fs.writeFileSync(path.join(hostDirectory,'binding.json'),JSON.stringify({socketPath,token,extensionOrigin:`chrome-extension://${id}`}),{mode:0o600});
-  fs.writeFileSync(path.join(hostDirectory,'local.vault.browser.json'),JSON.stringify({name:'local.vault.browser',description:'Disposable fixture',path:helper,type:'stdio',allowed_origins:[`chrome-extension://${id}/`]}));
+  // On Windows the manifest lies outside the profile and the registry names it (registerHost, below).
+  const manifestFile=path.join(windows?directory:hostDirectory,'local.vault.browser.json');let unregister;
+  fs.writeFileSync(manifestFile,JSON.stringify({name:'local.vault.browser',description:'Disposable fixture',path:helper,type:'stdio',allowed_origins:[`chrome-extension://${id}/`]}));
   const swift=fs.readFileSync(path.join(root,'Sources/VaultApp/AccountBrowserService.swift'),'utf8');
   const bootstrap=swift.split('private static let bootstrapHTML = #"""')[1].split('"""#')[0];
   const bootstrapServer=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end(bootstrap);});
@@ -68,12 +112,13 @@ const click=async(client,selector)=>{
   });
   let child,page,browser,worker;
   try{
+    if(windows)unregister=registerHost(manifestFile,directory);
     await new Promise(resolve=>server.listen(socketPath,resolve));
     await new Promise(resolve=>bootstrapServer.listen(0,'127.0.0.1',resolve));
-    const packaged=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/LoginAssist'),extension],{encoding:'utf8'});
+    const packaged=spawnSync(python,[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/LoginAssist'),extension],{encoding:'utf8'});
     assert.equal(packaged.status,0,packaged.stderr);
     // The brand extension is loaded too, as in the app, to show the two work together.
-    const branded=spawnSync('python3',[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/BrowserBrand'),brand,'brand.js'],{encoding:'utf8'});
+    const branded=spawnSync(python,[path.join(root,'scripts/package-login-assist.py'),path.join(root,'Resources/BrowserBrand'),brand,'brand.js'],{encoding:'utf8'});
     assert.equal(branded.status,0,branded.stderr);
     child=spawn(chrome,[`--user-data-dir=${profile}`,'--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync',
       '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-port=0',`--disable-extensions-except=${extension},${brand}`,`--load-extension=${extension},${brand}`,'--silent-debugger-extension-api','about:blank'],{stdio:'ignore'});
@@ -122,7 +167,9 @@ const click=async(client,selector)=>{
     worker?.ws.close();page?.ws.close();
     if(browser){await browser.send('Browser.close').catch(()=>{});browser.ws.close();}
     if(child&&child.exitCode===null){child.kill('SIGTERM');await until(()=>child.exitCode!==null||child.signalCode!==null).catch(()=>{});}
+    unregister?.();
     await new Promise(resolve=>server.close(resolve));await new Promise(resolve=>bootstrapServer.close(resolve));
-    fs.rmSync(directory,{recursive:true,force:true});fs.rmSync(socketDirectory,{recursive:true,force:true});
+    // On Windows a file cannot be deleted while a browser process that is still ending has it open.
+    fs.rmSync(directory,{recursive:true,force:true,...(windows?{maxRetries:40,retryDelay:250}:{})});if(socketDirectory)fs.rmSync(socketDirectory,{recursive:true,force:true});
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

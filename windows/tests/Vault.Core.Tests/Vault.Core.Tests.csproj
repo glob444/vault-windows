@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Vault.Core\Vault.Core.csproj" />
+    <!-- Built with the tests, not referenced: BrowsingBridgeTests start the real native messaging host. -->
+    <ProjectReference Include="..\..\src\Vault.BrowserBridge\Vault.BrowserBridge.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>
