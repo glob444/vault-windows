@@ -44,7 +44,9 @@ public sealed class SwitchVisual : FrameworkElement
 
     public SwitchVisual()
     {
-        Loaded += (_, _) => loaded = true;
+        // Not at Loaded itself: a screen that reads its state when it appears sets IsOn just after the switch
+        // has loaded, and the switch must then show that state, not slide into it as the window opens.
+        Loaded += (_, _) => _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => { loaded = IsLoaded; });
         Unloaded += (_, _) => loaded = false;
     }
 
@@ -359,16 +361,28 @@ public sealed class TrimmedText : FrameworkElement
         {
             fittedSize = FontSize;
             DisplayedText = text;
-            return new Size(full, height);
+            return new Size(Math.Min(availableSize.Width, WholePixels(full)), height);
         }
         Fit(text, availableSize.Width);
-        return new Size(Math.Min(availableSize.Width, MeasureWidth(DisplayedText, fittedSize)), height);
+        return new Size(Math.Min(availableSize.Width, WholePixels(MeasureWidth(DisplayedText, fittedSize))), height);
+    }
+
+    /// <summary>
+    /// <paramref name="width"/> rounded up to a whole device pixel. With layout rounding (which the kit turns on
+    /// for every window) WPF rounds the desired width to the NEAREST device pixel, so a text asked for at its own
+    /// width would be arranged up to half a pixel narrower than it is and be cut although it fits.
+    /// </summary>
+    private double WholePixels(double width)
+    {
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        return Math.Ceiling(width * scale - 1e-6) / scale;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         var text = Text ?? "";
-        if (naturalWidth > finalSize.Width + 0.01) Fit(text, finalSize.Width);
+        // Half a device pixel of tolerance: the width WPF arranges with is rounded to device pixels (see WholePixels).
+        if (naturalWidth > finalSize.Width + 0.5 / VisualTreeHelper.GetDpi(this).DpiScaleX + 0.01) Fit(text, finalSize.Width);
         else
         {
             fittedSize = FontSize;

@@ -272,7 +272,7 @@
                   <ui:SymbolIcon Symbol="chevron.down" FontSize="5.5" FontWeight="Bold" Foreground="{DynamicResource LabelOnAccentBrush}" Margin="0,-1,0,0" />
                 </StackPanel>
               </Border>
-              <ContentPresenter x:Name="Selection" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+              <ContentPresenter x:Name="Selection" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                 ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                 IsHitTestVisible="False" />
             </DockPanel>
