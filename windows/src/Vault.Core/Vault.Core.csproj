@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Vault.Core.Tests" />
+    <InternalsVisibleTo Include="Vault" />
     <InternalsVisibleTo Include="Vault.App" />
     <InternalsVisibleTo Include="Vault.App.Tests" />
     <InternalsVisibleTo Include="VaultBrowserBridge" />
