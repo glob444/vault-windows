@@ -1,0 +1,9 @@
+<v:VaultView x:Class="Vault.App.Views.CreateSteamAccountButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <Button x:Name="CreateButton" Content="Create Steam account" Click="CreateClicked"
+          IsEnabled="{Binding Model.Unlocked}"
+          ui:Ui.Help="Open a fresh Chrome profile and automatically save the Steam signup details in Vault" />
+</v:VaultView>

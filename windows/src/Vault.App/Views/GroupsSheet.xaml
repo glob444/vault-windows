@@ -1,0 +1,26 @@
+<v:VaultView x:Class="Vault.App.Views.GroupsSheet"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(alignment: .leading, spacing: 12) { … }.padding(20).frame(width: 460) -->
+  <StackPanel Width="460">
+    <StackPanel Margin="20">
+      <TextBlock Style="{StaticResource Ui15Semibold}" Text="Groups" Margin="0,0,0,12" />
+      <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,12"
+                 Text="Accounts in a group with engine access can be used by the Manager. Other groups stay private to Vault." />
+      <v:GroupRowsEditor x:Name="Editor" Groups="{Binding Draft, Mode=TwoWay}" Margin="0,0,0,12" />
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Text="Removing a group leaves its accounts ungrouped." />
+        <Button x:Name="CancelButton" Grid.Column="1" Margin="8,0,0,0" Content="Cancel" IsCancel="True" Click="CancelClicked" />
+        <Button x:Name="SaveButton" Grid.Column="2" Margin="8,0,0,0" Content="Save" IsDefault="True" Click="SaveClicked" />
+      </Grid>
+    </StackPanel>
+  </StackPanel>
+</v:VaultView>

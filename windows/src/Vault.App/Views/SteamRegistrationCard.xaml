@@ -1,0 +1,99 @@
+<v:VaultView x:Class="Vault.App.Views.SteamRegistrationCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <v:VaultView.Resources>
+    <!-- savedRow: Text(label).frame(width: 88, alignment: .leading).foregroundStyle(.secondary) -->
+    <Style x:Key="RowLabel" TargetType="TextBlock" BasedOn="{StaticResource Ui11}">
+      <Setter Property="Width" Value="88" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+    </Style>
+    <Style x:Key="RowValue" TargetType="TextBox" BasedOn="{StaticResource SelectableText}">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+    <Style x:Key="RowLink" TargetType="Button" BasedOn="{StaticResource LinkButton}">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </v:VaultView.Resources>
+  <!-- if let account, let draft = account.steamRegistration: VStack(alignment: .leading, spacing: 10).padding(12)
+       .background(Color.blue.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)) -->
+  <Border x:Name="Card" Padding="12" CornerRadius="10" Background="{DynamicResource BlueTintBrush}"
+          Visibility="{Binding HasDraft, Converter={x:Static ui:Converters.Visible}}">
+    <StackPanel>
+      <StackPanel x:Name="TitleLabel" Orientation="Horizontal" Margin="0,0,0,10">
+        <ui:SymbolIcon Symbol="{Binding TitleSymbol}" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+        <TextBlock Style="{StaticResource Ui13Semibold}" Text="{Binding TitleText}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <!-- if draft.pending -->
+      <StackPanel x:Name="PendingPanel" Visibility="{Binding Pending, Converter={x:Static ui:Converters.Visible}}">
+        <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Complete signup in Chrome, including email verification. Vault saves your email, country, login and password here as you enter them." />
+
+        <DockPanel x:Name="EmailRow" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="Copy" Click="CopyEmailClicked" IsEnabled="{Binding HasEmail}"
+                  AutomationProperties.Name="Copy email" />
+          <TextBlock Style="{StaticResource RowLabel}" Text="Email" />
+          <TextBox x:Name="EmailValue" Style="{StaticResource RowValue}" Text="{Binding EmailShown, Mode=OneWay}" AutomationProperties.Name="Email" />
+        </DockPanel>
+        <DockPanel x:Name="CountryRow" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="Copy" Click="CopyCountryClicked" IsEnabled="{Binding HasCountry}"
+                  AutomationProperties.Name="Copy country" />
+          <TextBlock Style="{StaticResource RowLabel}" Text="Country" />
+          <TextBox x:Name="CountryValue" Style="{StaticResource RowValue}" Text="{Binding CountryShown, Mode=OneWay}" AutomationProperties.Name="Country" />
+        </DockPanel>
+        <DockPanel x:Name="ParentalEmailRow" Margin="0,0,0,10" Visibility="{Binding HasParentalEmail, Converter={x:Static ui:Converters.Visible}}">
+          <Button DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="Copy" Click="CopyParentalEmailClicked"
+                  AutomationProperties.Name="Copy parental email" />
+          <TextBlock Style="{StaticResource RowLabel}" Text="Parental email" />
+          <TextBox x:Name="ParentalEmailValue" Style="{StaticResource RowValue}" Text="{Binding Draft.ParentalEmail, Mode=OneWay}"
+                   AutomationProperties.Name="Parental email" />
+        </DockPanel>
+        <DockPanel x:Name="LoginRow" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="Copy" Click="CopyLoginClicked" IsEnabled="{Binding HasLogin}"
+                  AutomationProperties.Name="Copy login" />
+          <TextBlock Style="{StaticResource RowLabel}" Text="Login" />
+          <TextBox x:Name="LoginValue" Style="{StaticResource RowValue}" Text="{Binding LoginShown, Mode=OneWay}" AutomationProperties.Name="Login" />
+        </DockPanel>
+        <DockPanel x:Name="PasswordRow" Margin="0,0,0,10">
+          <Button x:Name="CopyDraftPasswordButton" DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="Copy" Click="CopyPasswordClicked"
+                  IsEnabled="{Binding HasPassword}" AutomationProperties.Name="Copy password" />
+          <Button x:Name="ShowDraftPasswordButton" DockPanel.Dock="Right" Style="{StaticResource RowLink}" Content="{Binding ShowPasswordTitle}" Margin="0,0,8,0"
+                  Click="ShowPasswordClicked" IsEnabled="{Binding HasPassword}" AutomationProperties.Name="{Binding ShowPasswordLabel}" />
+          <TextBlock Style="{StaticResource RowLabel}" Text="Password" />
+          <TextBox x:Name="PasswordValue" Style="{StaticResource RowValue}" Text="{Binding PasswordShown, Mode=OneWay}" AutomationProperties.Name="Password" />
+        </DockPanel>
+
+        <TextBlock x:Name="SavedAtText" Style="{StaticResource Ui10}" Foreground="{DynamicResource GreenTextBrush}" Margin="0,0,0,10"
+                   Text="{Binding SavedAtLine}" Visibility="{Binding SavedAtLine, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+        <TextBlock x:Name="SubmittedText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Signup submitted. Waiting for Steam to sign in with the matching account."
+                   Visibility="{Binding Draft.Submitted, Converter={x:Static ui:Converters.Visible}}" />
+        <TextBlock x:Name="FailureText" Style="{StaticResource Ui11}" Foreground="{DynamicResource AmberTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="{Binding FailureNotice}" Visibility="{Binding FailureNotice, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+          <Button x:Name="ResumeButton" Content="Open / reconnect signup" FontSize="11" Margin="0,0,8,0" Click="ResumeClicked" />
+          <Button x:Name="StopButton" Content="Stop capture" FontSize="11" Click="StopClicked" />
+        </StackPanel>
+        <v:SteamGuardSetupButton x:Name="DraftGuardSetupButton" Account="{Binding Account}" HorizontalAlignment="Left" Margin="0,0,0,10" />
+        <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Finished creating the account? Add SDA saves these details and starts Steam Guard setup with them." />
+        <Button x:Name="KeepButton" Content="Keep captured details as an account" FontSize="11" HorizontalAlignment="Left" Margin="0,0,0,10"
+                IsEnabled="{Binding CanKeep}" Click="KeepClicked" />
+        <TextBlock Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap"
+                   Text="Keeping details ends capture without verifying Steam signup. Saved drafts remain available if you close Chrome or lock Vault." />
+      </StackPanel>
+
+      <!-- else -->
+      <TextBlock x:Name="FinishedText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap"
+                 Text="{Binding FinishedLine}" Visibility="{Binding Pending, Converter={x:Static ui:Converters.Collapsed}}" />
+    </StackPanel>
+  </Border>
+</v:VaultView>

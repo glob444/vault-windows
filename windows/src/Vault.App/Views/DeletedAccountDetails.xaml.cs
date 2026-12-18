@@ -3,9 +3,7 @@ using Vault.Core;
 
 namespace Vault.App.Views;
 
-// Stub of `struct DeletedAccountDetails: View` in Sources/VaultApp/HistoryView.swift. The class name, base class, constructor and
-// parameters are final. To port: add DeletedAccountDetails.xaml (x:Class="Vault.App.Views.DeletedAccountDetails"), call
-// InitializeComponent() at the end of the constructor, and remove this comment.
+// Port of `struct DeletedAccountDetails: View` in Sources/VaultApp/HistoryView.swift.
 
 /// <summary>The details column for a deleted account.</summary>
 public partial class DeletedAccountDetails : VaultView
@@ -14,11 +12,29 @@ public partial class DeletedAccountDetails : VaultView
 
     public DeletedAccountDetails()
     {
+        InitializeComponent();
     }
 
     public HistoryEntry? Entry
     {
         get => (HistoryEntry?)GetValue(EntryProperty);
         set => SetValue(EntryProperty, value);
+    }
+
+    public Account? Account => Entry?.Before;
+
+    public bool HasAccount => Account is not null;
+
+    public string When => Entry is { } entry ? AccountDateText.LongShortTime(entry.At) : "";
+
+    public string Saved => Account is { } account ? SavedSummary(account) : "";
+
+    /// <summary>"2 details · 1 attachment · Steam Guard saved", as the deleted and archived details show it.</summary>
+    internal static string SavedSummary(Account account)
+    {
+        var fields = account.Fields.Count;
+        var attachments = account.Attachments.Count;
+        return string.Create(UserCulture.Current, $"{fields} detail{(fields == 1 ? "" : "s")} · {attachments} attachment{(attachments == 1 ? "" : "s")} · ") +
+            (account.HasGuard ? "Steam Guard saved" : "No Steam Guard");
     }
 }

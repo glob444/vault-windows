@@ -1,0 +1,8 @@
+<v:VaultView x:Class="Vault.App.Views.DetailsPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views">
+  <!-- The branch of the Swift body: placeholder, DeletedAccountDetails, ArchivedAccountDetails or AccountDetailsView.
+       The code-behind puts a new view here only when the branch changes, as SwiftUI keeps a branch's view while it stays. -->
+  <ContentControl x:Name="BranchHost" Focusable="False" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+</v:VaultView>

@@ -1,0 +1,48 @@
+<v:VaultView x:Class="Vault.App.Views.GroupChips"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { … }.padding(.horizontal, 12).padding(.vertical, 5) }
+       .frame(height: 34).padding(.bottom, 2). The last chip is simply cut off at the edge. -->
+  <ScrollViewer x:Name="ChipScroller" Height="34" Margin="0,0,0,2" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                Focusable="False">
+    <StackPanel Orientation="Horizontal" Margin="12,5">
+      <Button x:Name="AllChip" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Click="AllClicked"
+              ui:Ui.IsSelected="{Binding AllSelected}" AutomationProperties.Name="All accounts" ui:Ui.Help="All accounts">
+        <TextBlock Text="All" TextTrimming="CharacterEllipsis" />
+      </Button>
+      <Button x:Name="FavoritesChip" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Click="FavoritesClicked"
+              Visibility="{Binding ShowsFavorites, Converter={x:Static ui:Converters.Visible}}"
+              ui:Ui.IsSelected="{Binding FavoritesSelected}" AutomationProperties.Name="Favorites" ui:Ui.Help="Favorites">
+        <ui:SymbolIcon Symbol="star.fill" FontSize="10" Foreground="{DynamicResource YellowBrush}" />
+      </Button>
+      <ItemsControl x:Name="GroupChipList" ItemsSource="{Binding Chips}" Focusable="False" IsTabStop="False">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Style="{StaticResource ChipButton}" Margin="0,0,4,0" Click="GroupClicked"
+                    ui:Ui.IsSelected="{Binding Value.Selected}"
+                    AutomationProperties.Name="{Binding Value.Group.Name}" ui:Ui.Help="{Binding Value.Group.Name}">
+              <StackPanel Orientation="Horizontal">
+                <ui:GroupTile Size="14" Letter="{Binding Value.Letter}" Logo="{Binding Value.Logo}"
+                              Fill="{Binding Value.Group.ColorHex, Converter={x:Static ui:Converters.HexBrush}}"
+                              VerticalAlignment="Center" Margin="0,0,5,0" />
+                <TextBlock Text="{Binding Value.Group.Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button x:Name="UngroupedChip" Style="{StaticResource ChipButton}" Click="UngroupedClicked"
+              Visibility="{Binding ShowsUngrouped, Converter={x:Static ui:Converters.Visible}}"
+              ui:Ui.IsSelected="{Binding UngroupedSelected}" AutomationProperties.Name="Ungrouped" ui:Ui.Help="Ungrouped">
+        <TextBlock Text="Ungrouped" TextTrimming="CharacterEllipsis" />
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</v:VaultView>

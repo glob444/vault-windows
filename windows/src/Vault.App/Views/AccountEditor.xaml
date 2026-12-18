@@ -1,0 +1,301 @@
+<v:VaultView x:Class="Vault.App.Views.AccountEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design"
+             AllowDrop="True" PreviewDragOver="EditorDragOver" PreviewDrop="EditorDrop">
+  <v:VaultView.Resources>
+    <!-- textButton: .buttonStyle(.plain).font(.ui(11.5, .medium)).foregroundStyle(Color.accentColor) -->
+    <Style x:Key="TextButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="10,0,0,0" />
+    </Style>
+    <!-- Image(systemName: "minus.circle").font(.system(size: 12)), .buttonStyle(.plain).foregroundStyle(.tertiary) -->
+    <Style x:Key="RemoveButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+      <Setter Property="Foreground" Value="{DynamicResource LabelTertiaryBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="10,0,0,0" />
+      <!-- A template, not Content: one SymbolIcon in a setter would be shared, and only the last button would draw it. -->
+      <Setter Property="Content" Value="" />
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <ui:SymbolIcon Symbol="minus.circle" FontSize="12" />
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- TextField(...).textFieldStyle(.plain).font(mono): Menlo 12.5 -->
+    <Style x:Key="MonoField" TargetType="TextBox" BasedOn="{StaticResource PlainTextBox}">
+      <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="Dots" TargetType="TextBlock" BasedOn="{StaticResource Mono12_5}">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Text" Value="••••••••" />
+    </Style>
+    <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource Ui12Medium}">
+      <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+  </v:VaultView.Resources>
+
+  <!-- VStack(spacing: 0) { DetailsHeader { TextField("Name") }; tabs; ScrollView { … } } -->
+  <DockPanel>
+    <!-- A text view drops pasted images, so Ctrl+V with an image or file on the clipboard attaches it to this account wherever focus is. -->
+    <v:PasteAttachmentCatcher DockPanel.Dock="Top" Attach="{Binding PasteAttach}" />
+    <v:DetailsHeader x:Name="Header" DockPanel.Dock="Top" Account="{Binding State}" GroupID="{Binding GroupBinding}">
+      <v:DetailsHeader.NameContent>
+        <TextBox Style="{StaticResource PlainTextBox}" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"
+                 ui:Ui.Placeholder="Name" AutomationProperties.Name="Name"
+                 Text="{Binding DisplayName, RelativeSource={RelativeSource AncestorType=v:AccountEditor}, UpdateSourceTrigger=PropertyChanged}" />
+      </v:DetailsHeader.NameContent>
+    </v:DetailsHeader>
+    <ContentPresenter x:Name="TabsPresenter" DockPanel.Dock="Top" Content="{Binding Tabs}" />
+
+    <ScrollViewer x:Name="EditorScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <!-- VStack(alignment: .leading, spacing: 18).padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 20) -->
+      <StackPanel Margin="20,14,20,20">
+        <!-- VStack spacing: no gap while the status shows nothing (see CargoStatusSizeChanged). -->
+        <v:CargoAccountStatus x:Name="CargoStatus" Service="{Binding Model.Cargo}" Account="{Binding State}" SizeChanged="CargoStatusSizeChanged" />
+
+        <!-- if account.hasGuard { guardSection }: VStack(alignment: .leading, spacing: 10) -->
+        <StackPanel x:Name="GuardSection" Margin="0,0,0,18" Visibility="{Binding HasGuard, Converter={x:Static ui:Converters.Visible}}">
+          <v:TradeHoldBadge x:Name="TradeHold" Start="{Binding TradeHoldStart}" Detailed="True" HorizontalAlignment="Left" Margin="0,0,0,10" />
+          <!-- TradeHoldBadge collapses itself without a hold (it observes the Guard clock). -->
+          <!-- The whole code card copies on click, same as the Copy code button. -->
+          <Border x:Name="CodeCard" Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10" Cursor="Hand"
+                  MouseLeftButtonUp="CodeCardClicked" ui:Ui.Help="Click to copy the code">
+            <v:CalmGuardPanel x:Name="GuardPanel" Account="{Binding State}" Copied="{Binding IsCopied}" />
+          </Border>
+          <!-- HStack(spacing: 8) { Copy code; Sign in to Steam; Spacer } -->
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="CopyCodeButton" Style="{StaticResource QuietProminentButton}" ui:Ui.Icon="{Binding CopyCodeSymbol}" Content="{Binding CopyCodeTitle}"
+                    Click="CopyCodeClicked" />
+            <Button x:Name="SignInButton" Style="{StaticResource QuietButton}" Margin="8,0,0,0" IsEnabled="{Binding CanSignIn}" Click="SignInClicked"
+                    AutomationProperties.Name="{Binding SignInTitle}" Visibility="{Binding ShowsSignIn, Converter={x:Static ui:Converters.Visible}}">
+              <StackPanel Orientation="Horizontal">
+                <ui:Spinner ui:Ui.ControlSize="Mini" Margin="0,0,6,0" VerticalAlignment="Center"
+                            Visibility="{Binding IsSigningIn, Converter={x:Static ui:Converters.Visible}}" />
+                <TextBlock Text="{Binding SignInTitle}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <DockPanel x:Name="SessionLine" Margin="0,10,0,0" TextElement.FontSize="11" Visibility="{Binding SessionText, Converter={x:Static ui:Converters.VisibleIfPresent}}">
+            <ui:SymbolIcon Symbol="checkmark.circle.fill" FontSize="10" Foreground="{DynamicResource GreenBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <Button x:Name="SignOutButton" DockPanel.Dock="Right" Style="{StaticResource PlainButton}" Content="Sign out" FontSize="11"
+                    Foreground="{DynamicResource LinkBrush}" VerticalAlignment="Center" Margin="6,0,0,0" Click="SignOutClicked" />
+            <TextBlock x:Name="SessionLineText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding SessionText}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBlock x:Name="ConfirmationErrorText" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                     Text="{Binding ConfirmationError}" Visibility="{Binding ConfirmationError, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+          <TextBlock x:Name="PasswordHintText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                     Text="Add the password below to enable one-click Steam sign-in for confirmations."
+                     Visibility="{Binding ShowsPasswordHint, Converter={x:Static ui:Converters.Visible}}" />
+        </StackPanel>
+
+        <!-- else: VStack(alignment: .leading, spacing: 10) { … }.padding(14).background(card) -->
+        <Border x:Name="NoGuardCard" Style="{StaticResource Card}" Padding="14" Margin="0,0,0,18"
+                Visibility="{Binding HasGuard, Converter={x:Static ui:Converters.Collapsed}}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Ui12}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="No Steam Guard on this account." />
+            <StackPanel Visibility="{Binding ShowsGuardSetup, Converter={x:Static ui:Converters.Visible}}">
+              <v:SteamGuardSetupButton x:Name="GuardSetupButton" Account="{Binding State}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+              <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                         Text="Uses your saved login and password. You can also import an existing maFile." />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <v:SteamRegistrationCard x:Name="RegistrationCard" AccountID="{Binding AccountID}" Margin="0,0,0,18"
+                                 Visibility="{Binding HasRegistration, Converter={x:Static ui:Converters.Visible}}" />
+
+        <!-- VStack(alignment: .leading, spacing: 8) { sectionTitle("Account information"); informationCard; Menu("Add detail") } -->
+        <StackPanel Margin="0,0,0,18">
+          <TextBlock Style="{StaticResource SectionTitle}" Text="Account information" />
+          <Border x:Name="InformationCard" Style="{StaticResource Card}" Margin="0,0,0,8">
+            <StackPanel>
+              <HeaderedContentControl Style="{StaticResource DetailRow}" Header="Login">
+                <TextBox x:Name="LoginField" Style="{StaticResource PlainTextBox}" FontSize="13" VerticalAlignment="Center" AutomationProperties.Name="Login"
+                         Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}" />
+              </HeaderedContentControl>
+              <TextBlock x:Name="ConflictLine" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" TextWrapping="Wrap" Margin="12,0,12,8"
+                         Text="{Binding ConflictText}" Visibility="{Binding ConflictText, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+              <Rectangle Style="{StaticResource Hairline}" />
+              <HeaderedContentControl Style="{StaticResource DetailRow}" Header="Password">
+                <DockPanel>
+                  <Button x:Name="CopyPasswordButton" DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Copy" IsEnabled="{Binding HasPassword}"
+                          Click="CopyPasswordClicked" AutomationProperties.Name="Copy password" />
+                  <Button x:Name="ShowPasswordButton" DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="{Binding ShowPasswordTitle}"
+                          Click="ShowPasswordClicked" AutomationProperties.Name="{Binding ShowPasswordLabel}"
+                          Visibility="{Binding HasPassword, Converter={x:Static ui:Converters.Visible}}" />
+                  <Grid>
+                    <TextBox x:Name="PasswordField" Style="{StaticResource MonoField}" AutomationProperties.Name="Password"
+                             Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}" GotKeyboardFocus="PasswordFocusChanged" LostKeyboardFocus="PasswordFocusChanged"
+                             Visibility="{Binding PasswordEditable, Converter={x:Static ui:Converters.Visible}}" />
+                    <TextBlock x:Name="PasswordDots" Style="{StaticResource Dots}" AutomationProperties.Name="Password hidden"
+                               Visibility="{Binding PasswordEditable, Converter={x:Static ui:Converters.Collapsed}}" />
+                  </Grid>
+                </DockPanel>
+              </HeaderedContentControl>
+              <Rectangle Style="{StaticResource Hairline}" />
+              <HeaderedContentControl Style="{StaticResource DetailRow}" Header="SteamID64">
+                <TextBox x:Name="SteamIDField" Style="{StaticResource MonoField}" AutomationProperties.Name="SteamID64"
+                         Text="{Binding SteamID, UpdateSourceTrigger=PropertyChanged}" />
+              </HeaderedContentControl>
+              <StackPanel x:Name="RevocationRow" Visibility="{Binding RevocationCode, Converter={x:Static ui:Converters.VisibleIfPresent}}">
+                <Rectangle Style="{StaticResource Hairline}" />
+                <HeaderedContentControl Style="{StaticResource DetailRow}" Header="Revocation code">
+                  <DockPanel>
+                    <Button x:Name="CopyRevocationButton" DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Copy" Click="CopyRevocationClicked"
+                            AutomationProperties.Name="Copy revocation code" />
+                    <Button x:Name="ShowRevocationButton" DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="{Binding ShowRevocationTitle}"
+                            Click="ShowRevocationClicked" AutomationProperties.Name="{Binding ShowRevocationLabel}" />
+                    <TextBox x:Name="RevocationText" Style="{StaticResource SelectableText}" FontFamily="{x:Static ui:UiFonts.Mono}" FontSize="12.5"
+                             VerticalAlignment="Center" Text="{Binding RevocationShown, Mode=OneWay}" AutomationProperties.Name="Revocation code" />
+                  </DockPanel>
+                </HeaderedContentControl>
+              </StackPanel>
+              <ItemsControl x:Name="FieldList" ItemsSource="{Binding Fields}" Focusable="False" IsTabStop="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <Rectangle Style="{StaticResource Hairline}" />
+                      <HeaderedContentControl Style="{StaticResource DetailRow}" Header="{Binding Value.Field.Label}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource RemoveButton}" Click="RemoveFieldClicked"
+                                  ui:Ui.Help="{Binding Value.RemoveHelp}" AutomationProperties.Name="{Binding Value.RemoveHelp}" />
+                          <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="Copy" Click="CopyFieldClicked"
+                                  AutomationProperties.Name="{Binding Value.CopyLabel}" />
+                          <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="{Binding Value.RevealTitle}" Click="RevealFieldClicked"
+                                  AutomationProperties.Name="{Binding Value.RevealLabel}"
+                                  Visibility="{Binding Value.ShowsReveal, Converter={x:Static ui:Converters.Visible}}" />
+                          <Grid>
+                            <TextBox Text="{Binding Value.Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Value.Field.Label}"
+                                     GotKeyboardFocus="FieldFocusChanged" LostKeyboardFocus="FieldFocusChanged"
+                                     Visibility="{Binding Value.Editable, Converter={x:Static ui:Converters.Visible}}">
+                              <TextBox.Style>
+                                <Style TargetType="TextBox" BasedOn="{StaticResource PlainTextBox}">
+                                  <Setter Property="FontSize" Value="13" />
+                                  <Setter Property="VerticalAlignment" Value="Center" />
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Value.IsSecret}" Value="True">
+                                      <Setter Property="FontFamily" Value="{x:Static ui:UiFonts.Mono}" />
+                                      <Setter Property="FontSize" Value="12.5" />
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBox.Style>
+                            </TextBox>
+                            <TextBlock Style="{StaticResource Dots}" Visibility="{Binding Value.Editable, Converter={x:Static ui:Converters.Collapsed}}" />
+                          </Grid>
+                        </DockPanel>
+                      </HeaderedContentControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <!-- Menu { ForEach(Field.presetLabels) } label: { Label("Add detail", systemImage: "plus").font(.ui(12)) }
+               .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(Color.accentColor) -->
+          <ui:MenuButton x:Name="AddDetailMenu" ShowsIndicator="False" HorizontalAlignment="Left" Foreground="{DynamicResource LinkBrush}"
+                         AutomationProperties.Name="Add detail">
+            <StackPanel Orientation="Horizontal">
+              <ui:SymbolIcon Symbol="plus" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0" />
+              <TextBlock Style="{StaticResource Ui12}" Foreground="{DynamicResource LinkBrush}" Text="Add detail" VerticalAlignment="Center" />
+            </StackPanel>
+            <ui:MenuButton.Menu>
+              <ContextMenu x:Name="AddDetailItems" />
+            </ui:MenuButton.Menu>
+          </ui:MenuButton>
+        </StackPanel>
+
+        <!-- VStack(alignment: .leading, spacing: 8) { sectionTitle("Notes"); TextEditor.frame(minHeight: 70).padding(8).background(card) } -->
+        <StackPanel Margin="0,0,0,18">
+          <TextBlock Style="{StaticResource SectionTitle}" Text="Notes" />
+          <Border Style="{StaticResource Card}" Padding="8">
+            <TextBox x:Name="NotesField" Style="{StaticResource MultilineTextBox}" FontSize="13" MinHeight="70" AutomationProperties.Name="Notes"
+                     Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" />
+          </Border>
+        </StackPanel>
+
+        <!-- VStack(alignment: .leading, spacing: 8) { sectionTitle("Attachments"); attachmentsList } -->
+        <StackPanel x:Name="AttachmentsSection" Margin="0,0,0,18">
+          <TextBlock Style="{StaticResource SectionTitle}" Text="Attachments" />
+          <ItemsControl x:Name="AttachmentList" ItemsSource="{Binding Attachments}" Focusable="False" IsTabStop="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <!-- VStack(alignment: .leading, spacing: 8).padding(.horizontal, 12).padding(.vertical, 8).background(r8 card) -->
+                <Border Padding="12,8" CornerRadius="8" Background="{DynamicResource CardBrush}" Margin="0,0,0,6">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <ui:SymbolIcon Symbol="{Binding Value.Symbol}" FontSize="13" Foreground="{DynamicResource LabelSecondaryBrush}" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBox Style="{StaticResource PlainTextBox}" FontSize="12.5" FontWeight="Medium" ui:Ui.Placeholder="Label" Margin="0,0,0,1"
+                                 Text="{Binding Value.Label, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Label" />
+                        <!-- HStack(spacing: 6) { filename.lineLimit(1).truncationMode(.middle); size.fixedSize() }: a left-aligned grid
+                             gives the name only the width it needs, and truncates it in the middle when the row is too narrow. -->
+                        <Grid HorizontalAlignment="Left">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <ui:TrimmedText Text="{Binding Value.Attachment.Filename}" Truncation="Middle" FontFamily="{x:Static ui:UiFonts.Ui}" FontSize="10.5" Foreground="{DynamicResource LabelSecondaryBrush}" />
+                          <TextBlock Grid.Column="1" Style="{StaticResource Ui10_5}" Foreground="{DynamicResource LabelTertiaryBrush}" Margin="6,0,0,0"
+                                     Text="{Binding Value.SizeText}" />
+                        </Grid>
+                      </StackPanel>
+                      <Button Grid.Column="2" Style="{StaticResource TextButton}" Margin="8,0,0,0" Content="Save…" Click="SaveAttachmentClicked"
+                              AutomationProperties.Name="{Binding Value.SaveLabel}" />
+                      <Button Grid.Column="3" Style="{StaticResource RemoveButton}" Margin="8,0,0,0" Click="RemoveAttachmentClicked"
+                              ui:Ui.Help="Remove attachment" AutomationProperties.Name="Remove attachment" />
+                    </Grid>
+                    <ui:ZoomablePicture Margin="0,8,0,0" HorizontalAlignment="Left" Source="{Binding Value.Picture}" Title="{Binding Value.PictureTitle}"
+                                        MaxPictureHeight="140" Visibility="{Binding Value.IsImage, Converter={x:Static ui:Converters.Visible}}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <Button x:Name="AddFileButton" Style="{StaticResource PlainButton}" Foreground="{DynamicResource LinkBrush}" FontSize="12" Click="AddFileClicked"
+                    AutomationProperties.Name="Add file">
+              <StackPanel Orientation="Horizontal">
+                <ui:SymbolIcon Symbol="paperclip" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <TextBlock Text="Add file" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelTertiaryBrush}" Margin="8,0,0,0" VerticalAlignment="Center"
+                       Text="or paste a screenshot or file with Ctrl+V" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- VStack(alignment: .leading, spacing: 6) { HStack(spacing: 16) { Archive; Delete account… }.font(.ui(12)); Last edited; key }.padding(.top, 4) -->
+        <StackPanel Margin="0,4,0,0">
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+            <Button x:Name="ArchiveButton" Style="{StaticResource PlainButton}" Content="Archive" FontSize="12" Foreground="{DynamicResource LabelSecondaryBrush}"
+                    Click="ArchiveClicked" ui:Ui.Help="Out of use or banned. Archived accounts are read-only until restored." />
+            <Button x:Name="DeleteButton" Style="{StaticResource PlainButton}" Content="Delete account…" FontSize="12" Foreground="{DynamicResource RedTextBrush}"
+                    Margin="16,0,0,0" Click="DeleteClicked" />
+          </StackPanel>
+          <TextBlock x:Name="LastEditedText" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelTertiaryBrush}" Text="{Binding LastEdited}" />
+          <TextBlock x:Name="KeyProtectionText" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelTertiaryBrush}" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="{Binding KeyProtectionLine}" Visibility="{Binding KeyProtectionLine, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</v:VaultView>

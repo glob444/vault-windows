@@ -1,0 +1,49 @@
+<v:VaultView x:Class="Vault.App.Views.AddAccountSheet"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(alignment: .leading, spacing: 12) { … }.padding(20).frame(width: 420) -->
+  <StackPanel Width="420" FocusManager.FocusedElement="{Binding ElementName=NameField}">
+    <StackPanel Margin="20">
+      <TextBlock Style="{StaticResource Ui15Semibold}" Text="Add account" Margin="0,0,0,12" />
+      <!-- Form { … }.formStyle(.columns) -->
+      <StackPanel Grid.IsSharedSizeScope="True" Margin="0,0,0,4">
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="Display name">
+          <TextBox x:Name="NameField" Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Display name" />
+        </HeaderedContentControl>
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="Login">
+          <TextBox x:Name="LoginField" Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Login" />
+        </HeaderedContentControl>
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="Password">
+          <PasswordBox x:Name="PasswordField" ui:Ui.SecureText="{Binding Password, Mode=TwoWay}" AutomationProperties.Name="Password" />
+        </HeaderedContentControl>
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="Group">
+          <ComboBox x:Name="GroupPicker" HorizontalAlignment="Left" ItemsSource="{Binding GroupChoices}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                    DisplayMemberPath="Value.Name" AutomationProperties.Name="Group" />
+        </HeaderedContentControl>
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="shared_secret (optional)">
+          <TextBox x:Name="SharedSecretField" Text="{Binding SharedSecret, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="shared_secret (optional)" />
+        </HeaderedContentControl>
+        <HeaderedContentControl Style="{StaticResource FormRow}" Header="identity_secret (optional)">
+          <TextBox x:Name="IdentitySecretField" Text="{Binding IdentitySecret, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="identity_secret (optional)" />
+        </HeaderedContentControl>
+      </StackPanel>
+      <TextBlock x:Name="ConflictText" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" Margin="0,0,0,12"
+                 Text="{Binding ConflictMessage}" Visibility="{Binding ConflictMessage, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+      <TextBlock x:Name="ErrorText" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" Margin="0,0,0,12"
+                 Text="{Binding Error}" Visibility="{Binding Error, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap"
+                   Text="Prefer Import files for accounts that come with a maFile or a seller sheet." />
+        <Button x:Name="CancelButton" Grid.Column="1" Margin="8,0,0,0" Content="Cancel" IsCancel="True" Click="CancelClicked" />
+        <Button x:Name="AddButton" Grid.Column="2" Margin="8,0,0,0" Content="Add" IsDefault="True" IsEnabled="{Binding CanAdd}" Click="AddClicked" />
+      </Grid>
+    </StackPanel>
+  </StackPanel>
+</v:VaultView>

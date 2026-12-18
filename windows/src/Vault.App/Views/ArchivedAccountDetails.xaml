@@ -1,0 +1,43 @@
+<v:VaultView x:Class="Vault.App.Views.ArchivedAccountDetails"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(spacing: 0) { DetailsHeader(account:, groupID: nil, showsToolbar: false) { Text(account.displayName) }; ScrollView { … } } -->
+  <DockPanel>
+    <v:DetailsHeader x:Name="Header" DockPanel.Dock="Top" Account="{Binding Account}" ShowsToolbar="False">
+      <v:DetailsHeader.NameContent>
+        <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   Text="{Binding Account.DisplayName, RelativeSource={RelativeSource AncestorType=v:ArchivedAccountDetails}}" />
+      </v:DetailsHeader.NameContent>
+    </v:DetailsHeader>
+    <ScrollViewer x:Name="DetailsScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <!-- VStack(alignment: .leading, spacing: 18).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20) -->
+      <StackPanel Margin="20,12,20,20">
+        <Border Style="{StaticResource Card}" Margin="0,0,0,18">
+          <StackPanel>
+            <HeaderedContentControl Style="{StaticResource DetailRow}" Header="Login">
+              <TextBox x:Name="LoginText" Style="{StaticResource SelectableText}" FontSize="13" Text="{Binding LoginShown, Mode=OneWay}"
+                       AutomationProperties.Name="Login" />
+            </HeaderedContentControl>
+            <Rectangle Style="{StaticResource Hairline}" />
+            <HeaderedContentControl Style="{StaticResource DetailRow}" Header="Saved">
+              <TextBlock x:Name="SavedText" Style="{StaticResource Ui13}" TextWrapping="Wrap" Text="{Binding Saved}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </Border>
+        <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,18"
+                   Text="Archived accounts are read-only. Restore to use codes, sign-in and tools again." />
+        <!-- HStack(spacing: 12) { Restore; Delete…; spinner }.disabled(authenticating || !model.unlocked) -->
+        <StackPanel Orientation="Horizontal" IsEnabled="{Binding ActionsEnabled}">
+          <Button x:Name="RestoreButton" Style="{StaticResource QuietProminentButton}" Content="Restore" VerticalAlignment="Center" Click="RestoreClicked" />
+          <Button x:Name="DeleteButton" Style="{StaticResource PlainButton}" Content="Delete…" FontSize="12" Foreground="{DynamicResource RedTextBrush}"
+                  VerticalAlignment="Center" Margin="12,0,0,0" Click="DeleteClicked" />
+          <ui:Spinner x:Name="AuthenticatingSpinner" ui:Ui.ControlSize="Mini" Margin="12,0,0,0" VerticalAlignment="Center"
+                      Visibility="{Binding Authenticating, Converter={x:Static ui:Converters.Visible}}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</v:VaultView>

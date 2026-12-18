@@ -1,0 +1,10 @@
+<v:VaultView x:Class="Vault.App.Views.SteamGuardSetupButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- Both Swift callers give it .buttonStyle(.borderedProminent). -->
+  <Button x:Name="SetupButton" Style="{StaticResource ProminentButton}" HorizontalAlignment="Left"
+          Content="{Binding Title}" IsEnabled="{Binding IsActionEnabled}" Click="SetupClicked"
+          ui:Ui.Help="Use the saved login and password to set up Steam Guard here. Steam may ask for email or SMS verification." />
+</v:VaultView>

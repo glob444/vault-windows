@@ -1,0 +1,108 @@
+<v:VaultView x:Class="Vault.App.Views.SteamDetailsCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- .padding(12).background(Color.blue.opacity(0.045), in: r10).overlay(r10.stroke(Color.blue.opacity(0.12))) -->
+  <Border x:Name="Card" Padding="12" CornerRadius="10" Background="{DynamicResource BlueFaintBrush}" BorderBrush="{DynamicResource BlueStrokeBrush}"
+          BorderThickness="1" Visibility="{Binding HasAccount, Converter={x:Static ui:Converters.Visible}}">
+    <!-- VStack(alignment: .leading, spacing: 10) -->
+    <StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+        <ui:SymbolIcon Symbol="star.fill" FontSize="18" Foreground="{DynamicResource BlueBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <TextBlock Style="{StaticResource Ui13Semibold}" Text="Quick links" VerticalAlignment="Center" />
+      </StackPanel>
+      <!-- VStack(alignment: .leading, spacing: 8) { … }.font(.ui(11)).disabled(account.archived) -->
+      <StackPanel Margin="0,0,0,10" IsEnabled="{Binding IsActive}" TextElement.FontSize="11">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+          <v:BrowserLinkButton x:Name="ApiKeyLink" Title="Steam API key" Url="{Binding ApiKeyUrl}" Open="{Binding OpenApiKey}" Copy="{Binding CopyApiKey}" Margin="0,0,8,0" />
+          <v:BrowserLinkButton x:Name="RedeemWalletLink" Title="Redeem wallet code" Url="{Binding RedeemWalletCodeUrl}" Open="{Binding OpenRedeemWalletCode}" Copy="{Binding CopyRedeemWalletCode}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+          <v:BrowserLinkButton x:Name="ExpanderLink" Title="{Binding ExpanderTitle}" Url="{Binding ExpanderUrl}" Open="{Binding OpenExpanders}" Copy="{Binding CopyExpanders}"
+                               Margin="0,0,8,0" VerticalAlignment="Center" />
+          <ui:Stepper x:Name="ExpanderQuantityStepper" ui:Ui.ControlSize="Small" Minimum="1" Maximum="10" SmallChange="1" VerticalAlignment="Center"
+                      Value="{Binding ExpanderQuantityValue, Mode=TwoWay}" AutomationProperties.Name="Expander quantity"
+                      ui:Ui.Help="How many backpack expanders to buy, 1 to 10">
+            <ui:Stepper.Header>
+              <TextBlock Text="{Binding ExpanderQuantityText}" FontSize="11" Typography.NumeralAlignment="Tabular" />
+            </ui:Stepper.Header>
+          </ui:Stepper>
+        </StackPanel>
+        <v:BrowserLinkButton x:Name="BackpackLink" Title="backpack.tf API key &amp; access token" Url="{Binding BackpackApiUrl}" Open="{Binding OpenBackpackApi}"
+                             Copy="{Binding CopyBackpackApi}" HorizontalAlignment="Left" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,10" IsEnabled="{Binding IsActive}" TextElement.FontSize="11">
+        <v:BrowserLinkButton x:Name="TradeUrlLink" Title="Trade URL" Url="{Binding TradePrivacyUrl}" Open="{Binding OpenTradePrivacy}" Copy="{Binding CopyTradePrivacy}" Margin="0,0,8,0" />
+        <v:BrowserLinkButton x:Name="ProfileLink" Title="Profile" Url="{Binding ProfileUrl}" Open="{Binding OpenProfile}" Copy="{Binding CopyProfile}" Margin="0,0,8,0" />
+        <v:BrowserLinkButton x:Name="ActivateGameKeyLink" Title="Activate game key" Url="{Binding ActivateGameKeyUrl}" Open="{Binding OpenActivateGameKey}" Copy="{Binding CopyActivateGameKey}" />
+      </StackPanel>
+      <TextBlock x:Name="MatchWarning" Style="{StaticResource Ui10}" Foreground="{DynamicResource AmberTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                 Text="Save a valid SteamID64 and login name so Vault can match the browser to this account and auto-save."
+                 Visibility="{Binding Matchable, Converter={x:Static ui:Converters.Collapsed}}" />
+      <CheckBox x:Name="UpdateExistingToggle" Content="Update existing values" FontSize="11" HorizontalAlignment="Left" Margin="0,0,0,10"
+                IsChecked="{Binding UpdateExisting, Mode=TwoWay}" ui:Ui.Help="{Binding UpdateExistingHelp}" />
+      <Grid x:Name="NoticeLine" Margin="0,0,0,10" Visibility="{Binding Notice, Converter={x:Static ui:Converters.VisibleIfPresent}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <ui:SymbolIcon x:Name="NoticeIcon" Symbol="{Binding NoticeSymbol}" FontSize="11" Margin="0,1,5,0" VerticalAlignment="Top">
+          <ui:SymbolIcon.Style>
+            <Style TargetType="ui:SymbolIcon">
+              <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Notice.Successful}" Value="True">
+                  <Setter Property="Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ui:SymbolIcon.Style>
+        </ui:SymbolIcon>
+        <TextBlock x:Name="NoticeText" Grid.Column="1" Text="{Binding Notice.Message}" TextWrapping="Wrap">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource Ui11}">
+              <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Notice.Successful}" Value="True">
+                  <Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Grid>
+      <!-- savedDetails: VStack(alignment: .leading, spacing: 10) { Divider; "Saved in Vault"; … } -->
+      <Separator Margin="0,0,0,10" />
+      <TextBlock Style="{StaticResource Ui12Semibold}" Text="Saved in Vault" Margin="0,0,0,10" />
+      <TextBlock x:Name="NoSavedDetailsText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" Margin="0,0,0,10"
+                 Text="No browser details saved yet." Visibility="{Binding HasSavedFields, Converter={x:Static ui:Converters.Collapsed}}" />
+      <ItemsControl x:Name="SavedFieldList" ItemsSource="{Binding SavedFields}" Focusable="False" IsTabStop="False" Margin="0,0,0,-10">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <!-- VStack(alignment: .leading, spacing: 4) { HStack { label; Spacer(minLength: 6); Show/Hide; Copy }; value } -->
+            <StackPanel Margin="0,0,0,10">
+              <Grid Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Ui11Semibold}" Text="{Binding Value.Field.Label}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Style="{StaticResource LinkButton}" FontSize="11" Content="{Binding Value.RevealTitle}" Margin="0,0,8,0"
+                        Click="RevealClicked" Visibility="{Binding Value.IsSecret, Converter={x:Static ui:Converters.Visible}}"
+                        AutomationProperties.Name="{Binding Value.RevealLabel}" />
+                <Button Grid.Column="2" Style="{StaticResource LinkButton}" FontSize="11" Content="Copy" Click="CopyFieldClicked"
+                        AutomationProperties.Name="{Binding Value.CopyLabel}" />
+              </Grid>
+              <TextBox Style="{StaticResource SelectableText}" FontFamily="{x:Static ui:UiFonts.Mono}" FontSize="11"
+                       Text="{Binding Value.Shown, Mode=OneWay}" AutomationProperties.Name="{Binding Value.Field.Label}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock x:Name="SavedSummaryText" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                 Text="{Binding SavedSummary}" Visibility="{Binding SavedSummary, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+    </StackPanel>
+  </Border>
+</v:VaultView>
