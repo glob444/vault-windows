@@ -1,0 +1,30 @@
+<v:VaultView x:Class="Vault.App.Views.SDAPasskeySheet"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design"
+             ui:UiFonts.Font="13">
+  <!-- VStack(alignment: .leading, spacing: 12).padding(16).frame(width: 400).font(.ui(13)) -->
+  <Border Width="400" Padding="16">
+    <v:SettingsStack Spacing="12">
+      <TextBlock Style="{StaticResource Ui15Semibold}" Text="Import from SDA" />
+      <TextBlock x:Name="ExplanationText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding Explanation, Mode=OneWay}" />
+      <PasswordBox x:Name="PasskeyField" ui:Ui.Placeholder="SDA passkey" AutomationProperties.Name="SDA passkey"
+                   ui:Ui.SecureText="{Binding Passkey, Mode=TwoWay}" />
+      <TextBlock x:Name="ErrorText" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" Text="{Binding Error}"
+                 AutomationProperties.LiveSetting="Assertive" Visibility="{Binding HasError, Converter={x:Static ui:Converters.Visible}}" />
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <ui:Spinner x:Name="WorkingSpinner" ui:Ui.ControlSize="Small" VerticalAlignment="Center"
+                    Visibility="{Binding Working, Converter={x:Static ui:Converters.Visible}}" />
+        <Button x:Name="CancelButton" Grid.Column="2" Content="Cancel" IsCancel="True" Margin="0,0,8,0" Click="CancelClicked" />
+        <Button x:Name="ImportButton" Grid.Column="3" Content="Import" IsDefault="True" IsEnabled="{Binding CanImport}" Click="ImportClicked" />
+      </Grid>
+    </v:SettingsStack>
+  </Border>
+</v:VaultView>

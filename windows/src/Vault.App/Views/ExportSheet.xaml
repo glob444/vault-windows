@@ -1,0 +1,165 @@
+<v:VaultView x:Class="Vault.App.Views.ExportSheet"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(alignment: .leading, spacing: 14).padding(20).frame(width: 520) -->
+  <Border Width="520" Padding="20">
+    <v:SettingsStack Spacing="14">
+      <TextBlock Style="{StaticResource Ui15Semibold}" Text="Export accounts" />
+
+      <!-- Picker("Accounts", selection: $scope) with its label -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="ScopeLabel" Text="Accounts" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <ComboBox x:Name="ScopePicker" Grid.Column="1" AutomationProperties.Name="Accounts"
+                  ItemsSource="{Binding ScopeRows}" SelectedValuePath="Key" SelectedValue="{Binding Scope, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Value.Title}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+          <ComboBox.ItemContainerStyle>
+            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource PopupItem}">
+              <Setter Property="AutomationProperties.Name" Value="{Binding Value.Title}" />
+            </Style>
+          </ComboBox.ItemContainerStyle>
+        </ComboBox>
+      </Grid>
+
+      <ListBox x:Name="ModePicker" Style="{StaticResource Segmented}" HorizontalAlignment="Stretch" AutomationProperties.Name="Export type"
+               ItemsSource="{Binding ModeOptions}" DisplayMemberPath="Title" SelectedValuePath="Value" SelectedValue="{Binding CurrentMode, Mode=TwoWay}" />
+
+      <!-- ================= quickFields: VStack(alignment: .leading, spacing: 12) ================= -->
+      <v:SettingsStack x:Name="QuickFields" Spacing="12" Visibility="{Binding IsQuick, Converter={x:Static ui:Converters.Visible}}">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Style="{StaticResource Ui12Semibold}" Text="Include in export" VerticalAlignment="Center" />
+          <Button x:Name="AllFieldsButton" Grid.Column="1" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11" Content="All" Margin="0,0,8,0"
+                  VerticalAlignment="Center" Click="AllFieldsClicked" />
+          <Button x:Name="ClearFieldsButton" Grid.Column="2" Style="{StaticResource LinkButton}" ui:UiFonts.Font="11" Content="Clear"
+                  VerticalAlignment="Center" Click="ClearFieldsClicked" />
+        </Grid>
+        <!-- HStack(spacing: 8) { presets }.controlSize(.small) -->
+        <StackPanel Orientation="Horizontal" ui:Ui.ControlSize="Small">
+          <Button x:Name="LoginPresetButton" Content="Login" Margin="0,0,8,0" Click="LoginPresetClicked" ui:Ui.Help="Login, password and SteamID64" />
+          <Button x:Name="BotSetupPresetButton" Content="Bot setup" Margin="0,0,8,0" Click="BotSetupPresetClicked"
+                  ui:Ui.Help="Login details, trade URL, API and profile links, Guard secrets and backpack.tf credentials" />
+          <Button x:Name="SteamDetailsPresetButton" Content="Steam details" Margin="0,0,8,0" Click="SteamDetailsPresetClicked"
+                  ui:Ui.Help="Trade URL, API keys, profile URL, backpack.tf credentials, wallet codes and game keys" />
+          <Button x:Name="SteamGuardPresetButton" Content="Steam Guard" Margin="0,0,8,0" Click="SteamGuardPresetClicked"
+                  ui:Ui.Help="Login, Guard secrets, revocation code and device ID" />
+          <Button x:Name="MaFilesPresetButton" Content="maFiles" Click="MaFilesPresetClicked" ui:Ui.Help="Only each account’s maFile" />
+        </StackPanel>
+        <!-- LazyVGrid(two flexible columns, spacing: 12).padding(14), primary 3.5 %, radius 12.
+             spacing: 12 is between rows; the columns are GridItem(.flexible()) with the default 8 between them. -->
+        <Border Background="{DynamicResource SubtleFillBrush}" CornerRadius="12" Padding="14">
+          <ItemsControl x:Name="FieldGrid" Focusable="False" ItemsSource="{Binding FieldRows}" Margin="0,0,-8,-12">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <CheckBox Margin="0,0,8,12" IsChecked="{Binding Value.IsChecked, Mode=OneWay}" Checked="FieldToggled" Unchecked="FieldToggled"
+                          AutomationProperties.Name="{Binding Value.Title}" VerticalAlignment="Top">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource Ui12}" Text="{Binding Value.Title}" />
+                    <TextBlock Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding Value.Availability}" Margin="0,2,0,0" />
+                  </StackPanel>
+                </CheckBox>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+        <TextBlock x:Name="QuickNoteText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding QuickNote}" />
+        <TextBlock Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="Readable files · Not encrypted" />
+      </v:SettingsStack>
+
+      <!-- ================= full folder / encrypted archive ================= -->
+      <TextBlock x:Name="FormatNoteText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding FormatNote}"
+                 Visibility="{Binding IsFull, Converter={x:Static ui:Converters.Visible}}" />
+      <PasswordBox x:Name="PassphraseField" ui:Ui.Placeholder="Passphrase" AutomationProperties.Name="Passphrase" ui:Ui.SecureText="{Binding Passphrase, Mode=TwoWay}"
+                   Visibility="{Binding IsEncrypted, Converter={x:Static ui:Converters.Visible}}" />
+      <PasswordBox x:Name="RepeatPassphraseField" ui:Ui.Placeholder="Repeat passphrase" AutomationProperties.Name="Repeat passphrase"
+                   ui:Ui.SecureText="{Binding Passphrase2, Mode=TwoWay}" Visibility="{Binding IsEncrypted, Converter={x:Static ui:Converters.Visible}}" />
+      <CheckBox x:Name="IncludeAttachmentsToggle" Content="Include attachments" HorizontalAlignment="Left" IsChecked="{Binding IncludeAttachments, Mode=TwoWay}"
+                Visibility="{Binding IsFull, Converter={x:Static ui:Converters.Visible}}" />
+
+      <!-- ================= destination ================= -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="80" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="Destination" VerticalAlignment="Center" TextWrapping="NoWrap" />
+        <ui:TrimmedText x:Name="DestinationLabel" Grid.Column="1" Text="{Binding DestinationText}" Truncation="Middle" VerticalAlignment="Center" Margin="8,0">
+          <ui:TrimmedText.Style>
+            <Style TargetType="ui:TrimmedText">
+              <Setter Property="Foreground" Value="{DynamicResource LabelSecondaryBrush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding HasDestination}" Value="True">
+                  <Setter Property="Foreground" Value="{DynamicResource LabelPrimaryBrush}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ui:TrimmedText.Style>
+        </ui:TrimmedText>
+        <Button x:Name="ChooseButton" Grid.Column="2" Content="Choose…" Click="ChooseClicked" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Visibility="{Binding HasDrives, Converter={x:Static ui:Converters.Visible}}">
+        <TextBlock Style="{StaticResource Ui11}" TextWrapping="NoWrap" Foreground="{DynamicResource LabelSecondaryBrush}" Text="Drives:" VerticalAlignment="Center" Margin="0,0,6,0" />
+        <ItemsControl x:Name="DriveList" Focusable="False" ItemsSource="{Binding DriveRows}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Content="{Binding Value.Name}" ui:Ui.ControlSize="Small" Margin="0,0,6,0" Click="DriveClicked" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <TextBlock x:Name="ResultText" Text="{Binding Result}" AutomationProperties.LiveSetting="Polite"
+                 Visibility="{Binding HasResult, Converter={x:Static ui:Converters.Visible}}">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock" BasedOn="{StaticResource Ui11}">
+            <Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Failed}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource RedTextBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
+
+      <!-- HStack { Copy selected (quick only); Spacer(); Cancel; Export } -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Button x:Name="CopySelectedButton" ui:Ui.Icon="doc.on.doc" Content="Copy selected" IsEnabled="{Binding CanCopy}" Click="CopySelectedClicked"
+                ui:Ui.Help="Copy checked items. A single item copies its value without a label."
+                Visibility="{Binding IsQuick, Converter={x:Static ui:Converters.Visible}}" />
+        <Button x:Name="CancelButton" Grid.Column="2" Content="Cancel" IsCancel="True" Margin="0,0,8,0" Click="CancelClicked" />
+        <Button x:Name="ExportButton" Grid.Column="3" Content="Export" IsDefault="True" IsEnabled="{Binding CanExport}" Click="ExportClicked" />
+      </Grid>
+    </v:SettingsStack>
+  </Border>
+</v:VaultView>

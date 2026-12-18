@@ -1,0 +1,10 @@
+<v:VaultView x:Class="Vault.App.Views.CargoAccountActions"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views">
+  <!-- In a menu these are MenuItems (CargoAccountActions.MenuItems); as a view, two buttons. -->
+  <StackPanel Orientation="Horizontal">
+    <Button x:Name="GrantButton" Content="{Binding GrantTitle}" IsEnabled="{Binding CanGrant}" Click="GrantClicked" Margin="0,0,8,0" />
+    <Button x:Name="RevokeButton" Content="{Binding RevokeTitle}" IsEnabled="{Binding CanRevoke}" Click="RevokeClicked" />
+  </StackPanel>
+</v:VaultView>

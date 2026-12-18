@@ -1,0 +1,111 @@
+<v:VaultView x:Class="Vault.App.Views.VaultRecoverySheet"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- VStack(alignment: .leading, spacing: 14).font(.ui(12)).padding(22).frame(width: 510) -->
+  <Border Width="510" Padding="22">
+  <v:SettingsStack Spacing="14" ui:UiFonts.Font="12">
+    <v:SettingsStack.Resources>
+      <Style x:Key="SheetText" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+      </Style>
+    </v:SettingsStack.Resources>
+    <TextBlock Style="{StaticResource Ui18Semibold}" Text="Recover Vault" />
+
+    <!-- ================= result ================= -->
+    <StackPanel Orientation="Horizontal" Visibility="{Binding HasResult, Converter={x:Static ui:Converters.Visible}}">
+      <ui:SymbolIcon Symbol="checkmark.circle.fill" Foreground="{DynamicResource GreenBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+      <TextBlock x:Name="ResultTitleText" Text="{Binding ResultTitle}" Foreground="{DynamicResource GreenTextBrush}" VerticalAlignment="Center" />
+    </StackPanel>
+    <TextBlock Style="{StaticResource SheetText}" Text="Close this window and unlock Vault to continue."
+               Visibility="{Binding HasResult, Converter={x:Static ui:Converters.Visible}}" />
+    <TextBlock Style="{StaticResource Ui12Semibold}" Text="Previous local files were kept here:"
+               Visibility="{Binding HasPreservedDirectories, Converter={x:Static ui:Converters.Visible}}" />
+    <ItemsControl x:Name="PreservedList" Focusable="False" ItemsSource="{Binding PreservedDirectories}"
+                  Visibility="{Binding HasPreservedDirectories, Converter={x:Static ui:Converters.Visible}}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <!-- Button { Label(path, systemImage: "folder") }.buttonStyle(.link).font(.ui(11)), middle truncation -->
+          <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,0,0,8" Click="PreservedDirectoryClicked"
+                  ui:UiFonts.Font="11" AutomationProperties.Name="{Binding Value}" ui:Ui.Help="{Binding Value}">
+            <StackPanel Orientation="Horizontal">
+              <ui:SymbolIcon Symbol="folder" VerticalAlignment="Center" Margin="0,0,5,0" />
+              <ui:TrimmedText Text="{Binding Value}" Truncation="Middle" MaxWidth="440" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}"
+               Text="The old master key was erased. Encrypted files that used it cannot be opened with the new key."
+               Visibility="{Binding ShowsResetNote, Converter={x:Static ui:Converters.Visible}}" />
+    <Button x:Name="DoneButton" Content="Done" IsDefault="True" HorizontalAlignment="Right" Click="DoneClicked"
+            Visibility="{Binding HasResult, Converter={x:Static ui:Converters.Visible}}" />
+
+    <!-- ================= form ================= -->
+    <ListBox x:Name="ActionPicker" Style="{StaticResource Segmented}" HorizontalAlignment="Stretch" AutomationProperties.Name="Recovery action"
+             ItemsSource="{Binding ActionOptions}" DisplayMemberPath="Title" SelectedValuePath="Value" SelectedValue="{Binding Reset, Mode=TwoWay}"
+             IsEnabled="{Binding NotBusy}" Visibility="{Binding ShowsForm, Converter={x:Static ui:Converters.Visible}}" />
+
+    <!-- resetContent: VStack(alignment: .leading, spacing: 10) -->
+    <v:SettingsStack x:Name="ResetContent" Spacing="10" Visibility="{Binding ShowsReset, Converter={x:Static ui:Converters.Visible}}">
+      <TextBlock Style="{StaticResource Ui13Semibold}" Text="This erases Vault’s master key and creates a new, empty vault." />
+      <TextBlock Style="{StaticResource SheetText}"
+                 Text="Existing accounts, history, attachments and encrypted backups will no longer open with the new key, including backups stored elsewhere. Use this only after exporting or when those files cannot be recovered." />
+      <TextBlock Style="{StaticResource SheetText}"
+                 Text="Local Vault files and account drop folders are moved to dated recovery folders. Passphrase-protected .vaultexport archives remain usable." />
+    </v:SettingsStack>
+
+    <!-- restoreContent: VStack(alignment: .leading, spacing: 10) -->
+    <v:SettingsStack x:Name="RestoreContent" Spacing="10" Visibility="{Binding ShowsRestore, Converter={x:Static ui:Converters.Visible}}">
+      <TextBlock Style="{StaticResource SheetText}"
+                 Text="Restore replaces the active vault with the accounts and attachments included in one .vaultexport archive. Previous local files and account drop folders are kept in dated recovery folders." />
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <ui:TrimmedText x:Name="ArchiveNameText" Text="{Binding ArchiveName}" Truncation="Middle" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <Button x:Name="ChooseButton" Grid.Column="1" Content="Choose…" IsEnabled="{Binding NotBusy}" Click="ChooseClicked" />
+      </Grid>
+      <TextBlock x:Name="ArchiveSummaryText" Style="{StaticResource Ui13Semibold}" Text="{Binding ArchiveSummary}"
+                 Visibility="{Binding HasArchive, Converter={x:Static ui:Converters.Visible}}" />
+      <TextBlock x:Name="ArchiveExportedText" Style="{StaticResource SheetText}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding ArchiveExported}"
+                 Visibility="{Binding HasArchive, Converter={x:Static ui:Converters.Visible}}" />
+      <TextBlock Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}"
+                 Text="History, pending setups, browser sessions and proxy settings are not included in this archive format. Restored accounts use direct connections until you configure Network settings."
+                 Visibility="{Binding HasArchive, Converter={x:Static ui:Converters.Visible}}" />
+      <PasswordBox x:Name="PassphraseField" ui:Ui.Placeholder="Archive passphrase" AutomationProperties.Name="Archive passphrase"
+                   ui:Ui.SecureText="{Binding Passphrase, Mode=TwoWay}" IsEnabled="{Binding NotBusy}"
+                   Visibility="{Binding AsksPassphrase, Converter={x:Static ui:Converters.Visible}}" />
+      <Button x:Name="ReadArchiveButton" Content="Read archive" HorizontalAlignment="Left" IsEnabled="{Binding CanReadArchive}" Click="ReadArchiveClicked"
+              Visibility="{Binding AsksPassphrase, Converter={x:Static ui:Converters.Visible}}" />
+    </v:SettingsStack>
+
+    <TextBlock x:Name="ConfirmationPromptText" Style="{StaticResource SheetText}" Text="{Binding ConfirmationPrompt}"
+               Visibility="{Binding AsksConfirmation, Converter={x:Static ui:Converters.Visible}}" />
+    <TextBox x:Name="ConfirmationField" ui:Ui.Placeholder="{Binding ConfirmationPlaceholder}" AutomationProperties.Name="{Binding ConfirmationPrompt}"
+             Text="{Binding Confirmation, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding NotBusy}"
+             Visibility="{Binding AsksConfirmation, Converter={x:Static ui:Converters.Visible}}" />
+    <TextBlock x:Name="ErrorText" Style="{StaticResource Ui11}" Foreground="{DynamicResource RedTextBrush}" Text="{Binding Error}"
+               AutomationProperties.LiveSetting="Assertive"
+               Visibility="{Binding Error, Converter={x:Static ui:Converters.VisibleIfPresent}}" />
+    <!-- HStack { busy spinner + text; Spacer(); Cancel; destructive action } -->
+    <Grid Visibility="{Binding ShowsForm, Converter={x:Static ui:Converters.Visible}}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding Busy, Converter={x:Static ui:Converters.Visible}}">
+        <ui:Spinner ui:Ui.ControlSize="Small" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBlock x:Name="BusyLabel" Style="{StaticResource Ui11}" TextWrapping="NoWrap" VerticalAlignment="Center" Text="{Binding BusyText}" />
+      </StackPanel>
+      <Button x:Name="CancelButton" Grid.Column="2" Content="Cancel" IsCancel="True" IsEnabled="{Binding NotBusy}" Margin="0,0,8,0" Click="CancelClicked" />
+      <Button x:Name="ApplyButton" Grid.Column="3" Style="{StaticResource DestructiveButton}" Content="{Binding ApplyTitle}" IsEnabled="{Binding CanApply}" Click="ApplyClicked" />
+    </Grid>
+  </v:SettingsStack>
+  </Border>
+</v:VaultView>

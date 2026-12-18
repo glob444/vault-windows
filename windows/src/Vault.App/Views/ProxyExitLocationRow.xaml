@@ -1,0 +1,48 @@
+<v:VaultView x:Class="Vault.App.Views.ProxyExitLocationRow"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:Vault.App.Views"
+             xmlns:ui="clr-namespace:Vault.App.Design">
+  <!-- .padding(.horizontal, 14).padding(.vertical, 11), window color, radius 11, primary 6 % outline -->
+  <Border Background="{DynamicResource WindowBackgroundBrush}" BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+          CornerRadius="11" Padding="13,10">
+    <!-- HStack(spacing: 9) { state…; Spacer(minLength: 4); trailing } -->
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
+        <!-- case .found -->
+        <TextBlock x:Name="FlagText" Text="{Binding Flag}" ui:UiFonts.Font="17" VerticalAlignment="Center" Margin="0,0,9,0"
+                   Visibility="{Binding IsFound, Converter={x:Static ui:Converters.Visible}}" />
+        <v:SettingsStack Spacing="2" VerticalAlignment="Center" Visibility="{Binding IsFound, Converter={x:Static ui:Converters.Visible}}">
+          <TextBlock x:Name="ExitTitleText" Style="{StaticResource Ui12Semibold}" Text="{Binding ExitTitle}" />
+          <TextBlock x:Name="ExitDetailText" Style="{StaticResource Ui10}" Foreground="{DynamicResource LabelSecondaryBrush}" Text="{Binding ExitDetail}" />
+        </v:SettingsStack>
+        <!-- case .checking, nil -->
+        <ui:Spinner ui:Ui.ControlSize="Small" VerticalAlignment="Center" Margin="0,0,9,0"
+                    Visibility="{Binding IsCheckingState, Converter={x:Static ui:Converters.Visible}}" />
+        <TextBlock x:Name="FindingText" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center"
+                   Text="Finding where this proxy exits…" Visibility="{Binding IsCheckingState, Converter={x:Static ui:Converters.Visible}}" />
+      </StackPanel>
+      <!-- case .failed: the text wraps, so it gets the whole flexible column -->
+      <Grid VerticalAlignment="Center" Margin="0,0,4,0" Visibility="{Binding IsFailed, Converter={x:Static ui:Converters.Visible}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <ui:SymbolIcon Symbol="questionmark.circle" Foreground="{DynamicResource OrangeBrush}" VerticalAlignment="Center" Margin="0,0,9,0" />
+        <TextBlock x:Name="FailedText" Grid.Column="1" Style="{StaticResource Ui11}" Foreground="{DynamicResource LabelSecondaryBrush}" VerticalAlignment="Center"
+                   Text="Could not find where this proxy exits. Browsers use this PC’s time and language." />
+      </Grid>
+      <ui:Spinner Grid.Column="1" ui:Ui.ControlSize="Small" VerticalAlignment="Center"
+                  Visibility="{Binding ShowsTrailingSpinner, Converter={x:Static ui:Converters.Visible}}" />
+      <Button x:Name="CheckAgainButton" Grid.Column="1" Style="{StaticResource PlainButton}" Content="Check again" ui:UiFonts.Font="10 Medium"
+              Foreground="{DynamicResource LinkBrush}" VerticalAlignment="Center" Click="CheckAgainClicked"
+              ui:Ui.Help="Asks a location service through this proxy. The service sees only the proxy’s IP."
+              Visibility="{Binding ShowsCheckAgain, Converter={x:Static ui:Converters.Visible}}" />
+    </Grid>
+  </Border>
+</v:VaultView>
